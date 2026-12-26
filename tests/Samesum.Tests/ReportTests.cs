@@ -263,6 +263,30 @@ public class ReportTests
         Assert.All(xml.Descendants().Where(e => e.Name.LocalName == "ConnectString"), e => Assert.Equal("", e.Value));
     }
 
+    /// <summary>Microsoft refuses a whole report over one element or function it does not know.</summary>
+    [Theory]
+    [InlineData(Style.Same)]
+    [InlineData(Style.Beautified)]
+    public void The_power_bi_export_leaves_out_what_only_the_other_engine_knows(Style style)
+    {
+        var project = ReportProject.Sample();
+        var edits = new ReportEdits { Formulas = { ["Net"] = "Round({Orders.Qty} * {Orders.UnitPrice}, 2) + Truncate(1.29, 1)" } };
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(ReportRenderer.ToRdlZip(project.Build(new Design(style, Edits: edits)).Report, "sales", microsoft: true)));
+        using var stream = zip.GetEntry("sales.rdl")!.Open();
+        var xml = System.Xml.Linq.XDocument.Load(stream);
+        Assert.DoesNotContain(xml.Descendants(), e => e.Name.LocalName is "Custom" or "CornerRadius" or "SubreportStartsPage");
+        Assert.DoesNotContain(xml.Root!.Elements(), e => e.Name.LocalName == "Name");
+        Assert.All(xml.Descendants().Where(e => e.Name.LocalName == "ZIndex"), e => Assert.True((int)e >= 0));
+        string formulas = string.Join("\n", xml.Descendants().Where(e => !e.HasElements && e.Value.StartsWith('=')).Select(e => e.Value));
+        Assert.Contains("Code.CutOff(1.29, 1)", formulas);
+        Assert.DoesNotMatch(@"(?<!Code\.)\bFix\([^()]*,", formulas);
+        Assert.Contains("Public Function CutOff", Assert.Single(xml.Descendants(), e => e.Name.LocalName == "Code").Value);
+        Assert.Contains("AS [Orders.Qty]", xml.Descendants().Single(e => e.Name.LocalName == "CommandText").Value);
+        var names = xml.Descendants().Where(e => e.Parent?.Name.LocalName == "ReportItems").Select(e => (string?)e.Attribute("Name")).ToList();
+        Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.NotNull(zip.GetEntry("READ-ME.txt"));
+    }
+
     /// <summary>Lines and boxes in a row do not grow with it, so the row has to be tall enough from the start.</summary>
     [Fact]
     public void A_row_with_lines_in_it_has_room_for_the_longest_value()

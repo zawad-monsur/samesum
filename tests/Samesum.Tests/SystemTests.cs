@@ -68,4 +68,16 @@ public sealed class SystemTests : IDisposable
         Assert.Equal(Outcome.Failed, Assert.Single(made.Reports).Outcome);
         Assert.Contains("Reports/broken", File.ReadAllText(Path.Combine(_folder, "conversion-list.csv")));
     }
+
+    /// <summary>Needs real .rpt files, which cannot be shipped with this repository.</summary>
+    [Fact]
+    public void A_report_saved_under_a_second_name_with_small_changes_is_called_alike()
+    {
+        if (Environment.GetEnvironmentVariable("SAMESUM_REPORTS") is not { Length: > 0 } folder) return;
+        var files = SystemScan.Collect(folder, []).Where(f => f.Path.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase)).ToList();
+        byte[] first = files.Select(f => f.Read()).First(b => ReportRenderer.Parse(b).Fields.Count > 10);
+        var found = SystemScan.Files("HR", [new("a.rpt", () => first), new("b.rpt", () => first)]);
+        Assert.Equal(["b.rpt"], found.Reports[0].Alike);
+        Assert.Equal(["a.rpt"], found.Reports[1].Alike);
+    }
 }

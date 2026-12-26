@@ -126,6 +126,7 @@ function Export({ report, design }: { report: Report; design: Design }) {
         <summary className="primary">{busy && <i className="spin" />}Export</summary>
         <div>
           <button type="button" onClick={() => void run('rdl')}>Converted report (.rdl)</button>
+          <button type="button" onClick={() => void run('microsoft')}>For Power BI and SSRS (.rdl)</button>
           <button type="button" onClick={() => void run('pdf')}>PDF</button>
           <button type="button" onClick={() => void run('xlsx')}>Excel</button>
           <button type="button" onClick={() => void run('csv')}>CSV</button>

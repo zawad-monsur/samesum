@@ -31,17 +31,18 @@ public static class InventoryPage
             <p class="soft">{{{E(Headline(s))}}}. {{{(s.Kinds.Count > 0 ? E(string.Join(" and ", s.Kinds)) + ". " : "")}}}{{{(s.CrystalVersions.Count > 0 ? "Uses Crystal Reports runtime " + E(string.Join(", ", s.CrystalVersions)) + ". " : "")}}}{{{s.CodeFiles}}} code files read.</p>
             <dl><div><dt>Different reports</dt><dd>{{{s.Reports.Count}}}</dd></div><div><dt>Ready to convert</dt><dd>{{{Count(Readiness.Ready)}}}</dd></div><div><dt>Convert, then check</dt><dd>{{{Count(Readiness.Check)}}}</dd></div>
             <div><dt>Could not be read</dt><dd>{{{Count(Readiness.Unreadable)}}}</dd></div><div><dt>Not found in code</dt><dd>{{{unused}}}</dd></div><div><dt>In code, file missing</dt><dd>{{{s.Missing.Count}}}</dd></div></dl>
-            <h2>Reports</h2><div class="scroll"><table><thead><tr><th>Report<th>Status<th>Rows come from<th>Used by<th class="n">Tables<th class="n">Columns<th class="n">Formulas<th>Also has</tr></thead><tbody>
+            <h2>Reports</h2><div class="scroll"><table><thead><tr><th>Report<th>Status<th>Size<th>Rows come from<th>Used by<th class="n">Tables<th class="n">Columns<th class="n">Formulas<th>Also has</tr></thead><tbody>
             """);
         foreach (var r in s.Reports)
         {
-            html.Append($"<tr><td><b>{E(r.Name)}</b><small>{E(r.Path)}{(r.Copies.Count > 0 ? $"<br>and {r.Copies.Count} more {(r.Copies.Count == 1 ? "copy" : "copies")}" : "")}</small>")
+            html.Append($"<tr><td><b>{E(r.Name)}</b><small>{E(r.Path)}{(r.Copies.Count > 0 ? $"<br>and {r.Copies.Count} more {(r.Copies.Count == 1 ? "copy" : "copies")}" : "")}{(r.Alike.Count > 0 ? $"<br>nearly the same as {E(string.Join(", ", r.Alike.Take(3)))}{(r.Alike.Count > 3 ? $" and {r.Alike.Count - 3} more" : "")}" : "")}</small>")
                 .Append($"<td><span class=\"s {r.Readiness}\">{Label(r.Readiness)}</span>{(r.Notes.Count > 0 ? $"<br><small>{E(string.Join(" ", r.Notes))}</small>" : "")}")
-                .Append($"<td>{Source(r.RowsFrom)}")
+                .Append($"<td>{(r.Readiness == Readiness.Unreadable ? "" : r.Size)}<td>{Source(r.RowsFrom)}")
                 .Append("<td>").Append(r.UsedBy.Count == 0 ? "<small>Not found in code</small>" : string.Join("<br>", r.UsedBy.Take(5).Select(u => $"<small>{E(u.File)}:{u.Line}</small>")) + (r.UsedBy.Count > 5 ? $"<br><small>and {r.UsedBy.Count - 5} more</small>" : ""))
                 .Append($"<td class=\"n\">{r.Tables.Count}<td class=\"n\">{r.Columns}<td class=\"n\">{r.Formulas}<td>{E(Extras(r))}</tr>");
         }
         html.Append("</tbody></table></div>");
+        html.Append("<p class=\"soft\">Size counts the columns, formulas, groups, subreports, cross-tabs and charts in a report. Use it to put the work in order, not as an estimate of hours.</p>");
         if (s.Missing.Count > 0)
             html.Append("<h2>Called by the code, but the file is missing</h2><div class=\"scroll\"><table><tbody>")
                 .Append(string.Concat(s.Missing.Select(m => $"<tr><td><b>{E(m.Name)}.rpt</b><td>{string.Join("<br>", m.UsedBy.Take(5).Select(u => $"<small>{E(u.File)}:{u.Line}</small>"))}</tr>"))).Append("</tbody></table></div>");

@@ -46,7 +46,7 @@ footer{max-width:1240px;margin:auto;padding:0 24px 32px;color:#c4d6ca;font-size:
     <h2>How to use it</h2>
     <ol>
       <li><div><h3>Choose your project folder</h3><p>samesum lists every Crystal report, the code that loads it, where its rows come from and which files are missing. You can also open a single <code>.rpt</code>.</p></div></li>
-      <li><div><h3>Keep the design, or beautify it</h3><p>Convert one report or all of them. You get the new reports, a preview of each and an untouched copy of every original.</p></div></li>
+      <li><div><h3>Keep the design, or beautify it</h3><p>Convert one report or all of them. You get the new reports, a second version for Power BI Report Builder and SSRS, a preview of each and an untouched copy of every original.</p></div></li>
       <li><div><h3>Check it against the old one</h3><p>Load the same rows, then choose the PDF, Excel or CSV that Crystal printed. Every difference is listed and marked on the page.</p></div></li>
     </ol>
     <pre tabindex="0" aria-label="Commands">samesum scan ./HRIS reports.html
@@ -63,8 +63,8 @@ samesum compare old.pdf new.pdf --ignore-clock</pre>
     <h2>What has been tested, and what has not</h2>
     <p class="lead" style="margin-top:0">This is an early version. Check every report before you rely on it.</p>
     <div class="two">
-      <div><h3>Tested, with made-up rows</h3><ul><li>44 sample reports from an ERP product and 155 files from two public HR systems all converted.</li><li>Beautified changed no figures in the 44. In the 155, 29 were flagged for a person to check.</li></ul></div>
-      <div><h3>Not tested yet</h3><ul><li>Against output printed by Crystal itself.</li><li>The converted <code>.rdl</code> files in Microsoft SSRS.</li><li>Charts and cross-tabs convert less faithfully, and some formulas print blank. samesum lists the ones it detects.</li></ul></div>
+      <div><h3>Tested, with made-up rows</h3><ul><li>44 sample reports from an ERP product and 155 files from two public HR systems all converted.</li><li>Beautified changed no figures in the 44. In the 155, 29 were flagged for a person to check.</li><li>162 Power BI and SSRS files all open in a community port of Microsoft’s report engine. No amounts changed in the 44 ERP reports. In the 118 HR reports, 75 were confirmed and 43 still need a person to compare them.</li></ul></div>
+      <div><h3>Not tested yet</h3><ul><li>Against output printed by Crystal itself.</li><li>In Power BI or on an SSRS server themselves.</li><li>Charts and cross-tabs convert less faithfully, and some formulas print blank. samesum lists the ones it detects.</li></ul></div>
     </div>
   </section>
 
@@ -72,7 +72,7 @@ samesum compare old.pdf new.pdf --ignore-clock</pre>
     <h2>Free, with one paid add-on</h2>
     <div class="two">
       <div><h3>samesum: free and open source</h3><p>Scan, convert, beautify, edit and check, for one report or a whole system.</p></div>
-      <div><h3>samesum Switch: paid, looking for pilot customers</h3><p>Moves a live WebForms site over one report at a time. Each report prints from Crystal until you switch it, and you can switch it back without deploying. If the new one cannot print, Crystal does. It has not been used in a live site yet.</p></div>
+      <div><h3>samesum Switch: paid, looking for pilot customers</h3><p>Moves a live WebForms site over one report at a time. Each report prints from Crystal until you switch it, and you can switch it back without deploying. If the new one cannot print, Crystal does. Before you switch, it can compare the new report with Crystal’s own output on the same rows each time someone prints, and keep a list to sign. It has not been used in a live site yet.</p></div>
     </div>
     <p style="margin-top:20px">To ask about Switch, or to share a report that does not convert, <a href="https://github.com/zawad-monsur/samesum/issues">open an issue on GitHub</a>. Remove private data first.</p>
   </section>

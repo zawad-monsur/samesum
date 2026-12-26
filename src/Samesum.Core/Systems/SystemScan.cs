@@ -14,6 +14,9 @@ public sealed record SourceFile(string Path, Func<byte[]> Read);
 
 public enum Readiness { Ready, Check, Unreadable }
 
+/// <summary>How much there is in a report to move and to check, for putting the work in order. It is no promise of hours.</summary>
+public enum Size { Small, Medium, Large }
+
 /// <summary>Who fetches a report's rows. It decides what has to happen in the system once Crystal no longer does.</summary>
 public enum RowsFrom
 {
@@ -45,6 +48,9 @@ public sealed record FoundReport(string Path, string Name, Readiness Readiness, 
     public int CrossTabs { get; init; }
     public int Charts { get; init; }
     public bool Landscape { get; init; }
+    public Size Size { get; init; }
+    /// <summary>Reports that read and print almost the same things: one of them may be enough.</summary>
+    public IReadOnlyList<string> Alike { get; init; } = [];
 }
 
 /// <summary>A report the code asks for that is not among the files.</summary>
@@ -139,12 +145,18 @@ public static partial class SystemScan
         }
 
         var found = new List<FoundReport>();
+        var contents = new List<HashSet<string>>();
         foreach (var (file, bytes, copies) in unique)
         {
             cancel.ThrowIfCancellationRequested();
-            found.Add(Describe(file.Path, bytes) with { Copies = copies, UsedBy = code.UsesOf(Path.GetFileNameWithoutExtension(file.Path)) });
+            var (described, content) = Describe(file.Path, bytes);
+            contents.Add(content);
+            found.Add(described with { Copies = copies, UsedBy = code.UsesOf(Path.GetFileNameWithoutExtension(file.Path)) });
             progress?.Invoke(found.Count, unique.Count);
         }
+
+        for (int i = 0; i < found.Count; i++)
+            found[i] = found[i] with { Alike = Enumerable.Range(0, found.Count).Where(j => j != i && NearlySame(contents[i], contents[j])).Select(j => found[j].Path).ToList() };
 
         return new SystemInventory(name, found, code.Missing())
         {
@@ -164,7 +176,31 @@ public static partial class SystemScan
         }
     }
 
-    private static FoundReport Describe(string path, byte[] bytes)
+    // Two short lists can match by chance, so a report has to have some substance to be called alike.
+    private static bool NearlySame(HashSet<string> a, HashSet<string> b)
+    {
+        if (Math.Min(a.Count, b.Count) < 8 || Math.Min(a.Count, b.Count) < 0.85 * Math.Max(a.Count, b.Count)) return false;
+        int shared = a.Count(b.Contains);
+        return shared >= 0.85 * (a.Count + b.Count - shared);
+    }
+
+    private static HashSet<string> Content(ReportDefinition report) =>
+    [
+        .. TableNeeds.Of(report).SelectMany(n => n.Columns.Select(c => $"column {n.Subreport}|{n.Name}.{c.Name}".ToLowerInvariant())),
+        .. report.Fields.OfType<FormulaField>().Where(f => f.FormulaText.Trim().Length > 0).Select(f => "formula " + Spaces().Replace(f.FormulaText, "").ToLowerInvariant()),
+        .. report.Sections.SelectMany(s => s.Objects).OfType<TextObject>().Where(t => t.Text.Trim().Length > 0).Select(t => "text " + Spaces().Replace(t.Text, "").ToLowerInvariant()),
+    ];
+
+    private static Size SizeOf(int columns, int formulas, int groups, int subreports, int crossTabs, int charts)
+    {
+        int weight = columns / 10 + formulas / 4 + groups + 3 * subreports + 3 * crossTabs + 2 * charts;
+        return weight <= 4 ? Size.Small : weight <= 12 ? Size.Medium : Size.Large;
+    }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
+    private static (FoundReport Report, HashSet<string> Content) Describe(string path, byte[] bytes)
     {
         string name = Path.GetFileNameWithoutExtension(path);
         try
@@ -177,7 +213,7 @@ public static partial class SystemScan
             // Said without the password or the server's name: this list gets passed around.
             if (Sources(report).Any(s => StoredPassword().IsMatch($"{s.ServerName};{s.DatabaseName}")))
                 cautions = [.. cautions, "A database password is stored inside this .rpt file. Anyone with the file can read it, so change that password."];
-            return new FoundReport(path, name, readiness, cautions)
+            var made = new FoundReport(path, name, readiness, cautions)
             {
                 RowsFrom = SourceOf(report, needs),
                 Tables = needs.Where(n => n.Subreport is null).Select(n => n.Name).ToList(),
@@ -190,10 +226,11 @@ public static partial class SystemScan
                 Charts = objects.OfType<ChartObject>().Count(),
                 Landscape = report.Page.WidthTwips > report.Page.HeightTwips,
             };
+            return (made with { Size = SizeOf(made.Columns, made.Formulas, made.Groups, made.Subreports, made.CrossTabs, made.Charts) }, Content(report));
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            return new FoundReport(path, name, Readiness.Unreadable, [e is ReportException ? e.Message : "This report could not be converted: " + e.Message]);
+            return (new FoundReport(path, name, Readiness.Unreadable, [e is ReportException ? e.Message : "This report could not be converted: " + e.Message]), []);
         }
     }
 

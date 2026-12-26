@@ -3,7 +3,7 @@ import { api, message, type Design, type FoundReport, type Inventory, type Outco
 import { Bar } from './App'
 import { Look, plainLayout, StyleChoice } from './Look'
 
-type Filter = 'all' | 'ready' | 'check' | 'unreadable' | 'unused'
+type Filter = 'all' | 'ready' | 'check' | 'unreadable' | 'unused' | 'alike'
 type Status = FoundReport['readiness'] | Outcome
 const tests: Record<Filter, (r: FoundReport, status: Status) => boolean> = {
   all: () => true,
@@ -11,6 +11,7 @@ const tests: Record<Filter, (r: FoundReport, status: Status) => boolean> = {
   check: (_, s) => s === 'check',
   unreadable: (_, s) => s === 'unreadable' || s === 'failed',
   unused: (r) => r.usedBy.length === 0,
+  alike: (r) => r.alike.length > 0,
 }
 export const rowsFrom: Record<RowsFrom, string> = { page: 'The page', database: 'The database', command: 'The database, own SQL', nowhere: 'No table' }
 const many = (n: number, one: string, more = one + 's') => `${n} ${n === 1 ? one : more}`
@@ -55,7 +56,7 @@ function Found({ system, found, started, opened }: { system: System; found: Inve
   const after = system.results.length > 0
   const filters: Record<Filter, string> = {
     all: 'Reports', ready: after ? 'Converted cleanly' : 'Ready to convert', check: after ? 'Converted, check them' : 'Convert, then check',
-    unreadable: after ? 'Did not convert' : 'Could not be read', unused: 'Not found in code',
+    unreadable: after ? 'Did not convert' : 'Could not be read', unused: 'Not found in code', alike: 'Nearly the same as another',
   }
   const text = search.trim().toLowerCase()
   const list = found.reports.filter((r) => tests[filter](r, statusOf(r)) && (!text || r.path.toLowerCase().includes(text) || r.usedBy.some((u) => u.file.toLowerCase().includes(text))))
@@ -110,7 +111,7 @@ function Found({ system, found, started, opened }: { system: System; found: Inve
         <table className="reports">
           <thead><tr>
             <th className="tick"><label><span className="sr">Choose all shown</span><input type="checkbox" checked={all} onChange={(e) => pick(list.filter((r) => r.readiness !== 'unreadable').map((r) => r.path), e.target.checked)} /></label></th>
-            <th>Report</th><th>Status</th><th>Rows come from</th><th className="n">Used in</th><th><span className="sr">Open</span></th>
+            <th>Report</th><th>Status</th><th>Size</th><th>Rows come from</th><th className="n">Used in</th><th><span className="sr">Open</span></th>
           </tr></thead>
           <tbody>
             {list.map((r) => {
@@ -121,11 +122,12 @@ function Found({ system, found, started, opened }: { system: System; found: Inve
                   <td className="tick"><label><span className="sr">Convert {r.name}</span><input type="checkbox" checked={chosen.has(r.path)} disabled={r.readiness === 'unreadable'} onChange={(e) => pick([r.path], e.target.checked)} /></label></td>
                   <td><button type="button" className="name" aria-expanded={shown === r.path} onClick={() => setShown(shown === r.path ? undefined : r.path)}><strong translate="no">{r.name}</strong><span className="hint" translate="no">{r.path.split('/').slice(0, -1).join('/') || '/'}</span></button></td>
                   <td><span className={`state ${status}`}>{{ ready: 'Ready', check: result ? 'Converted, check it' : 'Convert, then check', unreadable: 'Could not be read', converted: 'Converted', failed: 'Did not convert' }[status]}</span></td>
+                  <td>{r.readiness === 'unreadable' ? '' : { small: 'Small', medium: 'Medium', large: 'Large' }[r.size]}</td>
                   <td>{rowsFrom[r.rowsFrom]}</td>
                   <td className="n">{r.usedBy.length || <span className="hint">none</span>}</td>
                   <td><button type="button" className="link" disabled={r.readiness === 'unreadable'} onClick={() => void act(async () => opened(await api.openFrom(system.id, r.path)))}>Open</button></td>
                 </tr>,
-                shown === r.path && <tr key={r.path + '+'} className="detail"><td /><td colSpan={5}><Detail report={r} notes={result?.notes ?? r.notes} figures={result?.figures} /></td></tr>,
+                shown === r.path && <tr key={r.path + '+'} className="detail"><td /><td colSpan={6}><Detail report={r} notes={result?.notes ?? r.notes} figures={result?.figures} /></td></tr>,
               ]
             })}
           </tbody>
@@ -167,6 +169,7 @@ function Detail({ report: r, notes, figures }: { report: FoundReport; notes: str
         {figures && <div><dt>Figures matched</dt><dd>{figures}</dd></div>}
       </dl>
       {r.usedBy.length > 0 && <ul className="uses">{r.usedBy.slice(0, 12).map((u) => <li key={u.file + u.line}><span translate="no">{u.file}:{u.line}</span><code translate="no">{u.code}</code></li>)}{r.usedBy.length > 12 && <li>and {r.usedBy.length - 12} more</li>}</ul>}
+      {r.alike.length > 0 && <p className="hint">Nearly the same as {r.alike.join(', ')}. One of them may be enough.</p>}
       {r.copies.length > 0 && <p className="hint">Same file also at {r.copies.join(', ')}</p>}
     </div>
   )

@@ -154,6 +154,7 @@ internal static class Server
         {
             var project = Find(id);
             string name = string.Concat(project.Name.Split(Path.GetInvalidFileNameChars()));
+            if (format == "microsoft") return Results.File(ReportRenderer.ToRdlZip(project.Build(design).Report, name, microsoft: true), "application/zip", name + ".power-bi.zip");
             if (format == "rdl") return Results.File(ReportRenderer.ToRdlZip(project.Build(design).Report, name), "application/zip", name + ".rdl.zip");
             var output = await project.RenderAsync(design, format switch
             {

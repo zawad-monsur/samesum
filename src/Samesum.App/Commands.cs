@@ -18,7 +18,7 @@ internal static class Commands
             samesum run <unpacked-package> [--port 5211]   print the new reports for a live system (samesum Switch, sold separately)
             samesum convert <file-or-folder> <out-folder>  convert every .rpt, with a list of what to check
                     [--beautify] [--accent #1F5F5B] [--table striped|grid|lines] [--compact] [--landscape] [--keep-columns]
-            samesum compare <old> <new> [--ignore-clock]   compare two PDF, Excel or CSV files
+            samesum compare <old> <new> [--ignore-clock]   compare two PDF, Excel or CSV files, or two folders of them by name
 
             compare exits with 0 when figures and wording match, 1 when something differs or needs a look, 2 on an error.
             """);
@@ -108,12 +108,13 @@ internal static class Commands
         foreach (string file in files)
         {
             string name = Directory.Exists(from) ? Path.GetRelativePath(from, file) : Path.GetFileName(file);
-            var (result, rdl, preview) = await Converter.ConvertAsync(name, await File.ReadAllBytesAsync(file), design);
+            var (result, rdl, microsoft, preview) = await Converter.ConvertAsync(name, await File.ReadAllBytesAsync(file), design);
             if (rdl is not null)
             {
                 string target = Path.Combine(to, result.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 await File.WriteAllBytesAsync(target + ".rdl.zip", rdl);
+                await File.WriteAllBytesAsync(target + ".power-bi.zip", microsoft!);
                 await File.WriteAllBytesAsync(target + ".preview.pdf", preview!);
             }
             Console.WriteLine($"{result.Outcome,-10} {result.Path}");
@@ -132,6 +133,7 @@ internal static class Commands
         if (paths.Count != 2 || args.Any(a => a.StartsWith("--") && a != "--ignore-clock")) { Help(); return 2; }
         try
         {
+            if (Directory.Exists(paths[0]) && Directory.Exists(paths[1])) return CompareFolders(paths[0], paths[1], args.Contains("--ignore-clock"));
             var r = Comparer.Compare(DocumentReader.Read(paths[0], File.ReadAllBytes(paths[0])), DocumentReader.Read(paths[1], File.ReadAllBytes(paths[1])),
                 new CompareOptions { IgnoreClock = args.Contains("--ignore-clock") });
             Console.WriteLine($"{r.Verdict}: {r.Summary}");
@@ -143,6 +145,43 @@ internal static class Commands
         {
             Console.Error.WriteLine(e.Message);
             return 2;
+        }
+    }
+
+    private static int CompareFolders(string old, string now, bool ignoreClock)
+    {
+        var (olds, news) = (Outputs(old), Outputs(now));
+        int same = 0;
+        foreach (var (name, file) in olds)
+        {
+            string result;
+            if (!news.TryGetValue(name, out string? other)) result = "Missing    the new folder has no file of this name";
+            else
+                try
+                {
+                    var r = Comparer.Compare(DocumentReader.Read(file, File.ReadAllBytes(file)), DocumentReader.Read(other, File.ReadAllBytes(other)), new CompareOptions { IgnoreClock = ignoreClock });
+                    if (r.Verdict == Verdict.Same) same++;
+                    result = $"{r.Verdict,-10} {r.Summary}";
+                }
+                // One damaged file should not hide the verdict on the rest.
+                catch (ReportException e) { result = $"Unreadable {e.Message}"; }
+            Console.WriteLine($"{name}\n  {result}");
+        }
+        foreach (string extra in news.Keys.Except(olds.Keys, StringComparer.OrdinalIgnoreCase)) Console.WriteLine($"{extra}\n  Extra      the old folder has no file of this name");
+        Console.WriteLine($"\n{same} of {olds.Count} print the same.");
+        if (olds.Count == 0) { Console.Error.WriteLine($"No PDF, Excel or CSV files in {old}"); return 2; }
+        return same == olds.Count && news.Count == olds.Count ? 0 : 1;
+
+        // By name without the ending, since the old output can be a PDF and the new one a CSV.
+        static SortedDictionary<string, string> Outputs(string folder)
+        {
+            var found = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".pdf" or ".xlsx" or ".xls" or ".csv"))
+            {
+                string name = Path.ChangeExtension(Path.GetRelativePath(folder, file), null).Replace('\\', '/');
+                if (!found.TryAdd(name, file)) throw new ReportException($"“{name}” is in {folder} more than once, with different endings. Keep one of them.");
+            }
+            return found;
         }
     }
 

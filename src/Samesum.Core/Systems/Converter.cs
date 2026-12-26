@@ -12,7 +12,7 @@ public sealed record ConvertedReport(string Path, Outcome Outcome, string Figure
 /// <summary>Converts one report of many, and says what a person still has to look at.</summary>
 public static class Converter
 {
-    public static async Task<(ConvertedReport Result, byte[]? RdlZip, byte[]? Preview)> ConvertAsync(string path, byte[] rpt, Design design, CancellationToken cancel = default)
+    public static async Task<(ConvertedReport Result, byte[]? RdlZip, byte[]? MicrosoftZip, byte[]? Preview)> ConvertAsync(string path, byte[] rpt, Design design, CancellationToken cancel = default)
     {
         string name = Path.ChangeExtension(path, null).Replace('\\', '/');
         try
@@ -27,11 +27,12 @@ public static class Converter
             notes.AddRange(ReportModel.Cautions(project.Original()));
             notes.AddRange(check.New.Warnings.Where(w => w.StartsWith("Every table")));
             byte[] rdl = ReportRenderer.ToRdlZip(project.Build(design).Report, Path.GetFileName(name));
-            return (new ConvertedReport(name, notes.Count == 0 ? Outcome.Converted : Outcome.Check, $"{found.NumbersMatched} of {found.NumbersOld}", notes), rdl, check.New.Bytes);
+            byte[] microsoft = ReportRenderer.ToRdlZip(project.Build(design).Report, Path.GetFileName(name), microsoft: true);
+            return (new ConvertedReport(name, notes.Count == 0 ? Outcome.Converted : Outcome.Check, $"{found.NumbersMatched} of {found.NumbersOld}", notes), rdl, microsoft, check.New.Bytes);
         }
         catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
         {
-            return (new ConvertedReport(name, Outcome.Failed, "", [e.Message]), null, null);
+            return (new ConvertedReport(name, Outcome.Failed, "", [e.Message]), null, null, null);
         }
     }
 

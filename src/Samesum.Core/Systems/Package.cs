@@ -37,16 +37,11 @@ public static class Package
             byte[] original = read(report.Path);
             // The backup comes first: it is there even for a report that does not convert.
             Write($"originals/{report.Path}", original);
-            var (result, rdl, preview) = await Converter.ConvertAsync(report.Path, original, design, cancel);
+            var (result, rdl, microsoft, preview) = await Converter.ConvertAsync(report.Path, original, design, cancel);
             if (rdl is not null)
             {
-                using var inner = new ZipArchive(new MemoryStream(rdl));
-                foreach (var entry in inner.Entries)
-                {
-                    using var from = entry.Open();
-                    using var to = zip.CreateEntry($"converted/{result.Path}/{entry.Name}").Open();
-                    await from.CopyToAsync(to, cancel);
-                }
+                await Unpack(rdl, $"converted/{result.Path}");
+                await Unpack(microsoft!, $"power-bi/{result.Path}");
                 Write($"previews/{result.Path}.pdf", preview!);
                 if (report.RowsFrom is RowsFrom.Database or RowsFrom.Command)
                     foreach (var need in TableNeeds.Of(ReportRenderer.Parse(original)))
@@ -62,6 +57,17 @@ public static class Package
         Write("START-HERE.txt", Resource("START-HERE.txt"));
         Write(ManifestFile, JsonSerializer.SerializeToUtf8Bytes(manifest, Json));
         return manifest;
+
+        async Task Unpack(byte[] from, string folder)
+        {
+            using var inner = new ZipArchive(new MemoryStream(from));
+            foreach (var entry in inner.Entries)
+            {
+                using var source = entry.Open();
+                using var to = zip.CreateEntry($"{folder}/{entry.Name}").Open();
+                await source.CopyToAsync(to, cancel);
+            }
+        }
 
         void Write(string name, byte[] bytes)
         {

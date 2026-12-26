@@ -36,7 +36,7 @@ export type RowsFrom = 'nowhere' | 'page' | 'database' | 'command'
 export type Outcome = 'converted' | 'check' | 'failed'
 export interface Usage { file: string; line: number; code: string }
 export interface FoundReport {
-  path: string; name: string; readiness: 'ready' | 'check' | 'unreadable'; notes: string[]; copies: string[]; usedBy: Usage[]; rowsFrom: RowsFrom; tables: string[]
+  path: string; name: string; readiness: 'ready' | 'check' | 'unreadable'; notes: string[]; copies: string[]; alike: string[]; size: 'small' | 'medium' | 'large'; usedBy: Usage[]; rowsFrom: RowsFrom; tables: string[]
   columns: number; parameters: number; formulas: number; groups: number; subreports: number; crossTabs: number; charts: number; landscape: boolean
 }
 export interface Inventory {
@@ -47,7 +47,7 @@ export interface System {
   id: string; name: string; state: 'scanning' | 'converting' | 'idle'; done: number; total: number; error: string | null; found: Inventory | null
   results: { path: string; outcome: Outcome; figures: string; notes: string[] }[]; ready: boolean
 }
-export interface LiveReport { name: string; path: string; rowsFrom: RowsFrom; outcome: Outcome; notes: string[]; useNew: boolean; activity: { printed: number; failed: number; last: string; lastError: string | null } | null }
+export interface LiveReport { name: string; path: string; rowsFrom: RowsFrom; outcome: Outcome; notes: string[]; useNew: boolean; activity: { printed: number; failed: number; last: string; lastError: string | null } | null; proof: { same: number; different: number; last: string; lastWasSame: boolean; figures: number } | null }
 export interface Live { running: boolean; system: string; created: string; connected: boolean; reports: LiveReport[] }
 
 async function send(path: string, body?: FormData | object, signal?: AbortSignal, method = 'POST'): Promise<Response> {
@@ -108,6 +108,7 @@ export const api = {
   convertSystem: (id: string, reports: string[], design: Design) => post<System>(`/systems/${id}/convert`, { reports, design }),
   openFrom: (id: string, path: string) => post<Report>(`/systems/${id}/open`, { path }),
   live: () => get<Live>('/live'),
+  difference: (path: string) => get<Checked>(`/live/difference?path=${encodeURIComponent(path)}`),
   switchTo: (path: string, useNew: boolean) => post<Live>('/live', { path, useNew }),
   open: (file: File) => post<Report>('/reports', form({ file })),
   sample: () => post<Report>('/reports/sample'),
@@ -120,7 +121,7 @@ export const api = {
   sql: (id: string, connectionString: string, queries: Record<string, string>, parameters: Record<string, string>) =>
     post<Report>(`/reports/${id}/data/sql`, { connectionString, queries, parameters }),
   async export(id: string, format: string, design: Design, name: string) {
-    save(await (await send(`/reports/${id}/export/${format}`, design)).blob(), `${name}.${format === 'rdl' ? 'rdl.zip' : format}`)
+    save(await (await send(`/reports/${id}/export/${format}`, design)).blob(), `${name}.${{ rdl: 'rdl.zip', microsoft: 'power-bi.zip' }[format] ?? format}`)
   },
 }
 

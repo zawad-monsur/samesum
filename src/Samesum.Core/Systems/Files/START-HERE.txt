@@ -3,7 +3,8 @@ YOUR CONVERTED REPORTS
 Nothing in your system was changed. samesum only read it.
 
 originals/            Every .rpt as it was, byte for byte. This is your backup.
-converted/            The new reports (.rdl).
+converted/            The new reports (.rdl), for the open-source Majorsilence engine.
+power-bi/             The same reports for Power BI Report Builder and SSRS, each with a READ-ME.txt.
 previews/             What each new report looks like, printed from made-up rows.
 conversion-list.csv   What to look at in each report before you use it.
 inventory.html        Every report, where the system uses it and where its rows come from.

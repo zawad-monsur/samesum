@@ -90,17 +90,25 @@ public static class ReportRenderer
     }
 
     /// <summary>The converted report as a zip of RDL files: the main one and one for each subreport.</summary>
-    public static byte[] ToRdlZip(ReportDefinition report, string name)
+    /// <param name="microsoft">For SSRS, Report Builder and Power BI, instead of the engine samesum prints with.</param>
+    public static byte[] ToRdlZip(ReportDefinition report, string name, bool microsoft = false)
     {
         var (main, subreports) = RenderPrep.ConvertWithSubreports(report);
+        var notes = new List<string>();
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             Add(name, main);
             foreach (var (stem, rdl) in subreports) Add(stem, rdl);
+            if (microsoft)
+            {
+                using var guide = new StreamWriter(zip.CreateEntry("READ-ME.txt").Open());
+                guide.Write(MicrosoftRdl.Guide(notes, subreports.Count > 0));
+            }
 
             void Add(string stem, string rdl)
             {
+                if (microsoft) rdl = MicrosoftRdl.From(rdl, notes);
                 using var writer = new StreamWriter(zip.CreateEntry(stem + ".rdl").Open());
                 // The converter writes a UTF-16 declaration, as for a string; the file is UTF-8.
                 writer.Write(rdl.Replace("encoding=\"utf-16\"", "encoding=\"utf-8\"", StringComparison.OrdinalIgnoreCase));
