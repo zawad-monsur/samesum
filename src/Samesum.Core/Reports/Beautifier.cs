@@ -231,7 +231,7 @@ public static partial class Beautifier
         bool sideways = text.Format.TextRotation is 90 or 270;
         double width = (sideways ? text.Bounds.Height : text.Bounds.Width) / 20.0 - 5, height = (sideways ? text.Bounds.Width : text.Bounds.Height) / 20.0;
         double size = text.Runs.Select(r => r.FontSize).Append(text.Format.FontSize).Max() ?? 10;
-        using var face = SKTypeface.FromFamilyName(Installed, text.Format.Bold ? SKFontStyle.Bold : SKFontStyle.Normal);
+        using var face = Typefaces.Find(Installed, text.Format.Bold);
         using var font = new SKFont(face, (float)size);
         var (lines, breaksWord) = Wrapped(text.Text, font, width);
         if (breaksWord) return false;
@@ -287,7 +287,7 @@ public static partial class Beautifier
 
         static bool OneLine(TextObject t)
         {
-            using var face = SKTypeface.FromFamilyName(Installed, SKFontStyle.Bold);
+            using var face = Typefaces.Find(Installed, bold: true);
             using var font = new SKFont(face, (float)t.Format.FontSize!.Value);
             return font.MeasureText(t.Text) < t.Bounds.Width / 20.0 - 4;
         }
@@ -408,14 +408,14 @@ public static partial class Beautifier
     /// </summary>
     private static Section RoomForText(ReportDefinition report, Section section, IReadOnlyDictionary<string, DataTable>? rows)
     {
-        if (rows is null || Installed is null || !section.Objects.Any(o => o is ShapeObject { EndSection: null })) return section;
+        if (rows is null || !section.Objects.Any(o => o is ShapeObject { EndSection: null })) return section;
         int missing = 0;
         foreach (var field in section.Objects.OfType<FieldObject>())
         {
-            if (!field.Format.CanGrow || field.Format.FontName != NarrowFace || field.Format.TextRotation != 0
+            if (!field.Format.CanGrow || field.Format.TextRotation != 0
                 || !rows.TryGetValue(field.TableName, out var table) || !table.Columns.Contains(field.FieldName) || table.Columns[field.FieldName]!.DataType != typeof(string)) continue;
             double size = field.Format.FontSize ?? 10;
-            using var face = SKTypeface.FromFamilyName(Installed, field.Format.Bold ? SKFontStyle.Bold : SKFontStyle.Normal);
+            using var face = Typefaces.Find(field.Format.FontName == NarrowFace ? Installed : field.Format.FontName, field.Format.Bold);
             using var font = new SKFont(face, (float)size);
             // The converter breaks lines over the whole width, in whole pixels, which can cost a point or two.
             double width = field.Bounds.Width / 20.0 - 2;

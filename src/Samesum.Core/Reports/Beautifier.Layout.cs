@@ -179,7 +179,7 @@ public static partial class Beautifier
     /// <summary>The width of a text in twips, set bold because a heading will be, with a little to spare.</summary>
     private static int Measure(string text, ObjectFormat format)
     {
-        using var face = SKTypeface.FromFamilyName(format.FontName, SKFontStyle.Bold);
+        using var face = Typefaces.Find(format.FontName, bold: true);
         using var font = new SKFont(face, (float)(format.FontSize ?? 10));
         return (int)Math.Ceiling(font.MeasureText(text) * 20 * 1.05) + 40;
     }
