@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="samesum converts Crystal Reports .rpt files and checks that the new report prints the same figures as the old one. Free, and runs on your own computer.">
+<title>samesum: move off Crystal Reports without losing a figure</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Text;src:url(fonts/text.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Mono;src:url(fonts/mono.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Dots;src:url(fonts/dots.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--desk:#16271f;--paper:#fcfdf8;--band:#e1f2e3;--ink:#14201a;--soft:#4b5c53;--rule:#bcd3c1;--edge:#70877a;--go:#0b5f3f;--strip:44px;color-scheme:light;font:400 18px/1.55 Text,Verdana,sans-serif;color:var(--ink);background:var(--desk)}
+*{box-sizing:border-box}body{margin:0}h1,h2,h3,p,ol,ul,figure{margin:0}
+a{color:var(--go);font-weight:700;text-underline-offset:3px}
+:focus-visible{outline:3px solid #0b56b3;outline-offset:3px}
+.bar{display:flex;align-items:center;gap:24px;max-width:1240px;margin:auto;padding:14px 24px;color:#f1f8f0}
+.bar b{font:900 34px/1 Dots;letter-spacing:-.03em;margin-right:auto}.bar a{color:inherit;display:inline-flex;align-items:center;min-height:44px}.bar :focus-visible{outline-color:#fff}
+main{--holes:radial-gradient(circle at 50% 16px,var(--desk) 0 6px,transparent 6.7px);max-width:1240px;margin:0 auto 32px;padding:56px calc(var(--strip) + 48px) 64px;background:var(--holes) 0 0/var(--strip) 32px repeat-y,var(--holes) 100% 0/var(--strip) 32px repeat-y,linear-gradient(90deg,transparent calc(var(--strip) - 1px),var(--rule) 0 var(--strip),transparent 0 calc(100% - var(--strip)),var(--rule) 0 calc(100% - var(--strip) + 1px),transparent 0),var(--paper)}
+h1{font-size:clamp(35px,6.6vw,82px);line-height:.98;letter-spacing:-.045em;font-weight:800;max-width:14ch;text-wrap:balance}
+h2{font-size:clamp(27px,3.4vw,39px);line-height:1.1;letter-spacing:-.03em;font-weight:800;margin-bottom:20px}
+.lead{font-size:clamp(18px,2vw,22px);color:var(--soft);max-width:52ch;margin:20px 0 28px}
+.go{display:inline-flex;align-items:center;min-height:52px;padding:8px 24px;background:var(--go);color:#fff;text-decoration:none}.go:hover{background:#06422b}
+section{margin-top:56px;padding-top:48px;border-top:2px dashed var(--edge)}
+img{display:block;width:100%;height:auto;border:2px solid var(--ink)}figcaption{margin-top:8px;font-size:16px;color:var(--soft)}
+.hero{margin-top:48px}
+ol{list-style:none;padding:0;counter-reset:n;border:2px solid var(--ink)}
+ol li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:0 16px;padding:20px;counter-increment:n}ol li:nth-child(odd){background:var(--band)}
+ol li::before{content:counter(n);font:900 60px/.9 Dots}ol h3{font-size:22px;letter-spacing:-.01em}ol p{max-width:62ch}
+pre{overflow-x:auto;margin:20px 0 0;padding:20px;background:var(--desk);color:#e1f2e3;font:400 15px/1.7 Mono,monospace}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:40px}ul{padding-left:20px}li+li{margin-top:6px}ol li+li{margin-top:0}
+footer{max-width:1240px;margin:auto;padding:0 24px 32px;color:#c4d6ca;font-size:15px}
+@media(max-width:820px){:root{--strip:20px}main{--holes:radial-gradient(circle at 50% 12px,var(--desk) 0 3.5px,transparent 4.2px);background-size:var(--strip) 24px,var(--strip) 24px,auto,auto;padding:32px calc(var(--strip) + 14px) 48px}.two{grid-template-columns:minmax(0,1fr)}section{margin-top:40px;padding-top:36px}ol li{grid-template-columns:44px minmax(0,1fr);padding:16px 14px}ol li::before{font-size:44px}.bar{padding-inline:16px;gap:16px}}
+</style>
+</head>
+<body>
+<header class="bar"><b translate="no">samesum</b><a href="#use">How to use it</a><a href="https://github.com/zawad-monsur/samesum">GitHub</a></header>
+<main>
+  <h1>Move off Crystal Reports without losing a figure.</h1>
+  <p class="lead">samesum converts your <code>.rpt</code> files, then compares the new report with the old one, figure by figure. It is free, needs no SAP software and runs on your own computer.</p>
+  <a class="go" href="https://github.com/zawad-monsur/samesum#run-it">Get samesum</a>
+  <figure class="hero"><img src="img/preview.webp" width="2400" height="1720" alt="The sample report in samesum, beautified, with the message: Same. All 269 figures and all wording match."><figcaption>The built-in sample, beautified and compared with its original design.</figcaption></figure>
+
+  <section id="use">
+    <h2>How to use it</h2>
+    <ol>
+      <li><div><h3>Choose your project folder</h3><p>samesum lists every Crystal report, the code that loads it, where its rows come from and which files are missing. You can also open a single <code>.rpt</code>.</p></div></li>
+      <li><div><h3>Keep the design, or beautify it</h3><p>Convert one report or all of them. You get the new reports, a preview of each and an untouched copy of every original.</p></div></li>
+      <li><div><h3>Check it against the old one</h3><p>Load the same rows, then choose the PDF, Excel or CSV that Crystal printed. Every difference is listed and marked on the page.</p></div></li>
+    </ol>
+    <pre tabindex="0" aria-label="Commands">samesum scan ./HRIS reports.html
+samesum package ./HRIS converted.zip --beautify
+samesum compare old.pdf new.pdf --ignore-clock</pre>
+  </section>
+
+  <section>
+    <h2>It catches a single cent</h2>
+    <figure><img src="img/check.webp" loading="lazy" width="2400" height="1720" alt="The check screen listing the figures that differ between the old and the new report"><figcaption>For this picture, one amount in the sample was raised by a cent. The check lists that amount, its subtotal and the grand total.</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>What has been tested, and what has not</h2>
+    <p class="lead" style="margin-top:0">This is an early version. Check every report before you rely on it.</p>
+    <div class="two">
+      <div><h3>Tested, with made-up rows</h3><ul><li>44 sample reports from an ERP product and 155 files from two public HR systems all converted.</li><li>Beautified changed no figures in the 44. In the 155, 29 were flagged for a person to check.</li></ul></div>
+      <div><h3>Not tested yet</h3><ul><li>Against output printed by Crystal itself.</li><li>The converted <code>.rdl</code> files in Microsoft SSRS.</li><li>Charts and cross-tabs convert less faithfully, and some formulas print blank. samesum lists the ones it detects.</li></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Free, with one paid add-on</h2>
+    <div class="two">
+      <div><h3>samesum: free and open source</h3><p>Scan, convert, beautify, edit and check, for one report or a whole system.</p></div>
+      <div><h3>samesum Switch: paid, looking for pilot customers</h3><p>Moves a live WebForms site over one report at a time. Each report prints from Crystal until you switch it, and you can switch it back without deploying. If the new one cannot print, Crystal does. It has not been used in a live site yet.</p></div>
+    </div>
+    <p style="margin-top:20px">To ask about Switch, or to share a report that does not convert, <a href="https://github.com/zawad-monsur/samesum/issues">open an issue on GitHub</a>. Remove private data first.</p>
+  </section>
+</main>
+<footer>samesum is not connected with SAP. Crystal Reports is a trademark of SAP.</footer>
+</body>
+</html>

@@ -1,0 +1,310 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Majorsilence.Crystal.Model;
+using Majorsilence.Crystal.Model.Fields;
+using Majorsilence.Crystal.Model.Objects;
+using Samesum.Core.Data;
+using Samesum.Core.Reports;
+
+namespace Samesum.Core.Systems;
+
+/// <summary>A file of the system under study. Its path is relative to the system's folder, with forward slashes.</summary>
+public sealed record SourceFile(string Path, Func<byte[]> Read);
+
+public enum Readiness { Ready, Check, Unreadable }
+
+/// <summary>Who fetches a report's rows. It decides what has to happen in the system once Crystal no longer does.</summary>
+public enum RowsFrom
+{
+    /// <summary>It reads no table.</summary>
+    Nowhere,
+    /// <summary>The page fills a DataSet and hands it over.</summary>
+    Page,
+    /// <summary>The report opens its own connection and reads tables, views or procedures.</summary>
+    Database,
+    /// <summary>The same, with a SQL command typed into the report.</summary>
+    Command,
+}
+
+/// <summary>A place in the code that names a report.</summary>
+public sealed record Usage(string File, int Line, string Code);
+
+public sealed record FoundReport(string Path, string Name, Readiness Readiness, IReadOnlyList<string> Notes)
+{
+    /// <summary>Other files with the same content.</summary>
+    public IReadOnlyList<string> Copies { get; init; } = [];
+    public IReadOnlyList<Usage> UsedBy { get; init; } = [];
+    public RowsFrom RowsFrom { get; init; }
+    public IReadOnlyList<string> Tables { get; init; } = [];
+    public int Columns { get; init; }
+    public int Parameters { get; init; }
+    public int Formulas { get; init; }
+    public int Groups { get; init; }
+    public int Subreports { get; init; }
+    public int CrossTabs { get; init; }
+    public int Charts { get; init; }
+    public bool Landscape { get; init; }
+}
+
+/// <summary>A report the code asks for that is not among the files.</summary>
+public sealed record MissingReport(string Name, IReadOnlyList<Usage> UsedBy);
+
+public sealed record SystemInventory(string Name, IReadOnlyList<FoundReport> Reports, IReadOnlyList<MissingReport> Missing)
+{
+    /// <summary>Every .rpt file, copies included.</summary>
+    public int Files { get; init; }
+    public int CodeFiles { get; init; }
+    public IReadOnlyList<string> Kinds { get; init; } = [];
+    public IReadOnlyList<string> CrystalVersions { get; init; } = [];
+    /// <summary>Code that opens or shows reports through Crystal, which has to change when Crystal goes.</summary>
+    public IReadOnlyList<string> CrystalCode { get; init; } = [];
+    /// <summary>Code that puts a report's name together while running. An unused report may be one of those.</summary>
+    public IReadOnlyList<Usage> BuiltNames { get; init; } = [];
+    /// <summary>Folders and files that could not be opened, so nobody takes the count for complete.</summary>
+    public IReadOnlyList<string> Skipped { get; init; } = [];
+}
+
+/// <summary>Finds every Crystal report in a system's source folder, and the code that prints it. Nothing is built or changed.</summary>
+public static partial class SystemScan
+{
+    private static readonly HashSet<string> Code = new(StringComparer.OrdinalIgnoreCase)
+        { ".cs", ".vb", ".aspx", ".ascx", ".ashx", ".asmx", ".master", ".asp", ".js", ".sql", ".config", ".csproj", ".vbproj" };
+
+    // Build output holds second copies of the same reports. "Bin" of a WebForms site does too.
+    private static readonly HashSet<string> NotSource = new(StringComparer.OrdinalIgnoreCase)
+        { "bin", "obj", "node_modules", "packages", ".git", ".svn", ".vs", "PrecompiledWeb" };
+
+    private const int LargestCodeFile = 8 * 1024 * 1024;
+
+    public static bool Wanted(string path) =>
+        (path.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) || Code.Contains(Path.GetExtension(path)))
+        && !path.Split('/', '\\').SkipLast(1).Any(NotSource.Contains);
+
+    public static SystemInventory Folder(string folder, Action<int, int>? progress = null, CancellationToken cancel = default)
+    {
+        var skipped = new List<string>();
+        return Files(new DirectoryInfo(folder).Name, Collect(folder, skipped, cancel), progress, cancel, skipped);
+    }
+
+    /// <summary>The reports and code under a folder, read only when asked for.</summary>
+    public static IReadOnlyList<SourceFile> Collect(string folder, List<string> skipped, CancellationToken cancel = default)
+    {
+        if (!Directory.Exists(folder)) throw new ReportException($"There is no folder at “{folder}”.");
+        var root = new DirectoryInfo(folder);
+        var files = new List<SourceFile>();
+        var waiting = new Stack<DirectoryInfo>([root]);
+        while (waiting.TryPop(out var at))
+        {
+            cancel.ThrowIfCancellationRequested();
+            try
+            {
+                foreach (var entry in at.EnumerateFileSystemInfos())
+                {
+                    // A link can lead out of the folder, or back into it for ever.
+                    if (entry.LinkTarget is not null) continue;
+                    string path = Path.GetRelativePath(root.FullName, entry.FullName).Replace('\\', '/');
+                    if (entry is DirectoryInfo inner) { if (!NotSource.Contains(inner.Name)) waiting.Push(inner); }
+                    else if (Wanted(path)) files.Add(new SourceFile(path, () => File.ReadAllBytes(entry.FullName)));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { skipped.Add(Path.GetRelativePath(root.FullName, at.FullName)); }
+        }
+        return files;
+    }
+
+    public static SystemInventory Files(string name, IReadOnlyList<SourceFile> files, Action<int, int>? progress = null, CancellationToken cancel = default, List<string>? skipped = null)
+    {
+        skipped ??= [];
+        var reports = files.Where(f => f.Path.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        var stems = reports.Select(r => Path.GetFileNameWithoutExtension(r.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var code = new CodeReading(stems);
+        foreach (var file in files.Except(reports))
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (Read(file) is { Length: <= LargestCodeFile } bytes) code.Read(file.Path, Decode(bytes));
+        }
+
+        var unique = new List<(SourceFile File, byte[] Bytes, List<string> Copies)>();
+        var byContent = new Dictionary<string, List<string>>();
+        foreach (var file in reports)
+        {
+            if (Read(file) is not { } bytes) continue;
+            string hash = Convert.ToHexString(SHA256.HashData(bytes));
+            // Alike in content but not in name, the code can call for either.
+            string key = hash + Path.GetFileName(file.Path).ToLowerInvariant();
+            if (byContent.TryGetValue(key, out var copies)) { copies.Add(file.Path); continue; }
+            byContent[key] = copies = [];
+            unique.Add((file, bytes, copies));
+        }
+
+        var found = new List<FoundReport>();
+        foreach (var (file, bytes, copies) in unique)
+        {
+            cancel.ThrowIfCancellationRequested();
+            found.Add(Describe(file.Path, bytes) with { Copies = copies, UsedBy = code.UsesOf(Path.GetFileNameWithoutExtension(file.Path)) });
+            progress?.Invoke(found.Count, unique.Count);
+        }
+
+        return new SystemInventory(name, found, code.Missing())
+        {
+            Files = reports.Count,
+            CodeFiles = code.Files,
+            Kinds = code.Kinds(),
+            CrystalVersions = code.Versions.Order(StringComparer.Ordinal).ToList(),
+            CrystalCode = code.CrystalCode,
+            BuiltNames = code.BuiltNames,
+            Skipped = skipped,
+        };
+
+        byte[]? Read(SourceFile file)
+        {
+            try { return file.Read(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { skipped.Add(file.Path); return null; }
+        }
+    }
+
+    private static FoundReport Describe(string path, byte[] bytes)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        try
+        {
+            var report = ReportRenderer.Parse(bytes);
+            var needs = TableNeeds.Of(report);
+            var objects = report.Sections.SelectMany(s => s.Objects).ToList();
+            var cautions = ReportModel.Cautions(ReportRenderer.Parse(bytes));
+            var readiness = cautions.Count == 0 ? Readiness.Ready : Readiness.Check;
+            // Said without the password or the server's name: this list gets passed around.
+            if (Sources(report).Any(s => StoredPassword().IsMatch($"{s.ServerName};{s.DatabaseName}")))
+                cautions = [.. cautions, "A database password is stored inside this .rpt file. Anyone with the file can read it, so change that password."];
+            return new FoundReport(path, name, readiness, cautions)
+            {
+                RowsFrom = SourceOf(report, needs),
+                Tables = needs.Where(n => n.Subreport is null).Select(n => n.Name).ToList(),
+                Columns = needs.Sum(n => n.Columns.Count),
+                Parameters = report.Fields.OfType<ParameterField>().Count(),
+                Formulas = report.Fields.OfType<FormulaField>().Count(f => f.FormulaText.Trim().Length > 0),
+                Groups = report.Sections.Count(s => s.Type == SectionType.GroupHeader),
+                Subreports = objects.OfType<SubreportObject>().Count(),
+                CrossTabs = objects.OfType<CrossTabObject>().Count(),
+                Charts = objects.OfType<ChartObject>().Count(),
+                Landscape = report.Page.WidthTwips > report.Page.HeightTwips,
+            };
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return new FoundReport(path, name, Readiness.Unreadable, [e is ReportException ? e.Message : "This report could not be converted: " + e.Message]);
+        }
+    }
+
+    private static IEnumerable<DataSource> Sources(ReportDefinition report) =>
+        report.DataSources.Concat(report.Sections.SelectMany(s => s.Objects).OfType<SubreportObject>().SelectMany(s => s.Report?.DataSources ?? []));
+
+    // Strings are matched too, so that a “/*” inside one does not open a comment. Lines keep their numbers.
+    private static string WithoutComments(string text) =>
+        StringOrComment().Replace(text, m => m.Value[0] == '"' || m.Value.StartsWith("//") ? m.Value : new string('\n', m.Value.Count(c => c == '\n')));
+
+    [GeneratedRegex("""
+        "(?:\\.|[^"\\\r\n])*"|//[^\r\n]*|/\*[\s\S]*?\*/|<%--[\s\S]*?--%>|<!--[\s\S]*?-->
+        """)]
+    private static partial Regex StringOrComment();
+
+    [GeneratedRegex(@"\b(password|pwd)\s*=\s*[^;\s]", RegexOptions.IgnoreCase)]
+    private static partial Regex StoredPassword();
+
+    private static RowsFrom SourceOf(ReportDefinition report, IReadOnlyList<NeededTable> needs)
+    {
+        if (needs.Count == 0) return RowsFrom.Nowhere;
+        var sources = Sources(report).ToList();
+        // One table of its own is enough for the report to need a connection.
+        var own = sources.Where(s => s.Kind is not DataSourceKind.Dataset).ToList();
+        if (sources.Count > 0 && own.Count == 0) return RowsFrom.Page;
+        return own.Any(s => !string.IsNullOrWhiteSpace(s.SqlQuery) || s.Tables.Any(t => t.Name.Equals("Command", StringComparison.OrdinalIgnoreCase))) ? RowsFrom.Command : RowsFrom.Database;
+    }
+
+    private static string Decode(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes, writable: false), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>What the code says about reports, one file at a time.</summary>
+    private sealed class CodeReading(HashSet<string> stems)
+    {
+        private readonly Dictionary<string, List<Usage>> _named = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<Usage>> _classes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _kinds = [];
+
+        public int Files { get; private set; }
+        public HashSet<string> Versions { get; } = [];
+        public List<string> CrystalCode { get; } = [];
+        public List<Usage> BuiltNames { get; } = [];
+
+        public void Read(string path, string text)
+        {
+            Files++;
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            foreach (Match m in Version().Matches(text)) Versions.Add(m.Groups[1].Value);
+            if (extension is ".aspx" or ".ascx" or ".master") _kinds.Add("ASP.NET WebForms");
+            if (extension is ".csproj" or ".vbproj") { if (text.Contains("System.Windows.Forms")) _kinds.Add("Windows Forms"); return; }
+            if (extension == ".config") return;
+
+            // The class Visual Studio writes for a .rpt names that report, but nobody's code calls it by that.
+            if (text.Contains("CrystalDecisions") && Wrapper().IsMatch(text)) return;
+            if (extension != ".sql" && CrystalApi().IsMatch(text)) CrystalCode.Add(path);
+
+            int number = 0;
+            foreach (string raw in WithoutComments(text).Split('\n'))
+            {
+                number++;
+                string line = raw.Trim();
+                // Minified script and embedded data say nothing about reports.
+                if (line.Length is 0 or > 2000 || line.StartsWith("//") || line.StartsWith('\'')) continue;
+                bool mentions = false;
+                foreach (Match m in FileName().Matches(line))
+                {
+                    mentions = true;
+                    Add(_named, m.Groups[1].Value.Trim(), path, number, line);
+                }
+                if (!mentions && line.Contains(".rpt\"", StringComparison.OrdinalIgnoreCase)) BuiltNames.Add(new Usage(path, number, Short(line)));
+                foreach (Match m in Constructed().Matches(line))
+                    if (stems.Contains(m.Groups[1].Value)) Add(_classes, m.Groups[1].Value, path, number, line);
+            }
+        }
+
+        public IReadOnlyList<Usage> UsesOf(string stem) =>
+            [.. _named.GetValueOrDefault(stem) ?? [], .. _classes.GetValueOrDefault(ClassName(stem)) ?? []];
+
+        public IReadOnlyList<MissingReport> Missing() =>
+            _named.Where(n => !stems.Contains(n.Key)).OrderBy(n => n.Key, StringComparer.OrdinalIgnoreCase).Select(n => new MissingReport(n.Key, n.Value)).ToList();
+
+        public IReadOnlyList<string> Kinds() => _kinds.Order(StringComparer.Ordinal).ToList();
+
+        private static string ClassName(string stem) => NotIdentifier().Replace(stem, "_");
+        private static string Short(string line) => line.Length > 160 ? line[..160] + "…" : line;
+        private static void Add(Dictionary<string, List<Usage>> into, string key, string path, int number, string line)
+        {
+            if (!into.TryGetValue(key, out var uses)) into[key] = uses = [];
+            uses.Add(new Usage(path, number, Short(line)));
+        }
+    }
+
+    // The last part of a path in quotes: "~\\Reports\\rptPaySlip.rpt" is rptPaySlip.
+    [GeneratedRegex(@"(?<=[""'\\/])([^""'\\/<>|:*?]+)\.rpt(?=[""'])", RegexOptions.IgnoreCase)]
+    private static partial Regex FileName();
+
+    [GeneratedRegex(@"\bnew\s+(?:\w+\.)*(\w+)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Constructed();
+
+    [GeneratedRegex(@"class\s+\w+\s*:\s*(?:CrystalDecisions\.CrystalReports\.Engine\.)?ReportClass\b|Inherits\s+(?:CrystalDecisions\.CrystalReports\.Engine\.)?ReportClass\b")]
+    private static partial Regex Wrapper();
+
+    [GeneratedRegex(@"\bReportDocument\b|\bCrystalReportViewer\b|\bCrystalReportSource\b")]
+    private static partial Regex CrystalApi();
+
+    [GeneratedRegex(@"CrystalDecisions\.[\w.]+\s*,\s*Version=(\d+\.\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex Version();
+
+    [GeneratedRegex(@"\W")]
+    private static partial Regex NotIdentifier();
+}

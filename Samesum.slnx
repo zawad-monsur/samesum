@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Samesum.App/Samesum.App.csproj" />
+    <Project Path="src/Samesum.Core/Samesum.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Samesum.Tests/Samesum.Tests.csproj" />
+  </Folder>
+</Solution>

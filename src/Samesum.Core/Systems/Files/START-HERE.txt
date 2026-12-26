@@ -1,0 +1,16 @@
+YOUR CONVERTED REPORTS
+
+Nothing in your system was changed. samesum only read it.
+
+originals/            Every .rpt as it was, byte for byte. This is your backup.
+converted/            The new reports (.rdl).
+previews/             What each new report looks like, printed from made-up rows.
+conversion-list.csv   What to look at in each report before you use it.
+inventory.html        Every report, where the system uses it and where its rows come from.
+queries/              For reports that read the database themselves: a starting query for
+                      each table. Copy in any stored procedure or SQL typed into the report.
+
+BEFORE YOU USE A REPORT
+
+Run the old one in Crystal and export it. Open the .rpt in samesum, load the same rows,
+and compare the two under Check. Made-up rows prove nothing about the old report.

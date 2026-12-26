@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>samesum</AssemblyName>
+    <RootNamespace>Samesum.App</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <!-- The program looks for its page beside itself, in a build as well as when published. -->
+  <ItemGroup>
+    <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Samesum.Core/Samesum.Core.csproj" />
+  </ItemGroup>
+  <!-- samesum Switch is sold separately and kept in a repository of its own. Without it, everything else builds. -->
+  <PropertyGroup Condition="Exists('../../switch/Samesum.Switch.csproj')">
+    <DefineConstants>$(DefineConstants);SWITCH</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('../../switch/Samesum.Switch.csproj')">
+    <ProjectReference Include="../../switch/Samesum.Switch.csproj" />
+  </ItemGroup>
+</Project>
