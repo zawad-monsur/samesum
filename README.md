@@ -1,8 +1,12 @@
 # samesum
 
+[![Tests](https://github.com/zawad-monsur/samesum/actions/workflows/ci.yml/badge.svg)](https://github.com/zawad-monsur/samesum/actions/workflows/ci.yml)
+
 samesum converts Crystal Reports `.rpt` files and checks that the new report prints the same figures as the old one.
 
 It runs on your own computer. It needs no SAP software, and your reports, rows and connection strings are not sent anywhere.
+
+**[Download for Windows](https://zawad-monsur.github.io/samesum/download.html)** · [Guide](https://zawad-monsur.github.io/samesum/guide.html) · [Website](https://zawad-monsur.github.io/samesum/)
 
 ![The sample report, beautified, with its figures checked](docs/img/preview.webp)
 
@@ -18,7 +22,9 @@ It runs on your own computer. It needs no SAP software, and your reports, rows a
 
 ## Run it
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Node 22 or later.
+**On Windows**, [download the zip](https://github.com/zawad-monsur/samesum/releases/latest/download/samesum-windows.zip), unzip it and open `samesum.exe`. There is nothing to install. Windows may warn you, because the program is not signed: [what to do](https://zawad-monsur.github.io/samesum/download.html).
+
+**From the source**, you need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Node 22 or later.
 
 ```
 cd web && npm ci && npm run build && cd ..
@@ -102,6 +108,10 @@ If you can share an `.rpt` and its Crystal PDF, with private data removed, pleas
 Everything above is free, for any use, under the [AGPL-3.0](LICENSE). As an added permission under section 7 of that licence, you may combine samesum with, and pass it on together with, the Microsoft SQL Server client libraries it uses. The licences of everything it includes are in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 **samesum Switch** is a separate paid add-on for moving a live WebForms site over one report at a time. Each report prints from Crystal until you switch it to the new version, and you can switch it back without deploying anything. If the new version cannot print, the page falls back to Crystal. Before you switch, it can compare the new report with Crystal's own PDF on the same rows each time the old one prints, and keep a list to sign. Its code is not in this repository. It has been tested with a small test program and a real SQL Server, but not yet inside a live WebForms site, so the first customers will be pilots. To ask about it, [open an issue](../../issues).
+
+## Help, and helping
+
+The [guide](https://zawad-monsur.github.io/samesum/guide.html) goes through every screen. If something goes wrong, [open an issue](../../issues/new/choose). To work on samesum, start with [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems [in private](SECURITY.md).
 
 ## Tests
 

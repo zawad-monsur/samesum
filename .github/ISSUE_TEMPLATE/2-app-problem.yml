@@ -1,0 +1,22 @@
+name: The program itself has a problem
+description: It does not start, a button does nothing, a command fails.
+labels: [bug]
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: What did you do, and what happened?
+      description: Copy any message you got.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of samesum
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Windows 11, 64-bit

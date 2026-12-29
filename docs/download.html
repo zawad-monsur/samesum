@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download samesum for Windows</title>
+<meta name="description" content="Download samesum for Windows. Unzip it and run it: nothing to install, no SAP software and no .NET needed.">
+<meta name="theme-color" content="#16271f">
+<link rel="canonical" href="https://zawad-monsur.github.io/samesum/download.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Download samesum for Windows">
+<meta property="og:description" content="Download samesum for Windows. Unzip it and run it: nothing to install, no SAP software and no .NET needed.">
+<meta property="og:url" content="https://zawad-monsur.github.io/samesum/download.html">
+<meta property="og:image" content="https://zawad-monsur.github.io/samesum/img/card.png">
+<meta property="og:image:alt" content="samesum: move off Crystal Reports without losing a figure">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="download.html#main">Skip to the text</a>
+<header class="bar"><a class="brand" href="./" translate="no">samesum</a><a href="guide.html">Guide</a><a href="download.html" aria-current="page">Download</a><a href="https://github.com/zawad-monsur/samesum">GitHub</a></header>
+<main id="main" class="inner">
+<h1>Download samesum</h1>
+  <p class="lead">Unzip it and run it. There is nothing to install, and you don’t need .NET or any SAP software.</p>
+  <div class="slip">
+    <div><strong translate="no">samesum-windows.zip</strong><a class="go" href="https://github.com/zawad-monsur/samesum/releases/latest/download/samesum-windows.zip">Download for Windows</a></div>
+    <dl style="padding:28px;margin:0;align-content:center"><dt>Runs on</dt><dd>64-bit Windows</dd><dt>Size</dt><dd>About 100&nbsp;MB, 265&nbsp;MB unzipped</dd><dt>Price</dt><dd>Free, for any use</dd><dt>Licence</dt><dd><a href="https://github.com/zawad-monsur/samesum/blob/main/LICENSE">AGPL-3.0</a></dd><dt>Versions</dt><dd><a href="https://github.com/zawad-monsur/samesum/releases">What’s new, and older ones</a></dd></dl>
+  </div>
+
+  <section>
+    <h2>Start it</h2>
+    <ol class="steps">
+      <li><div><h3>Unzip the file</h3><p>Right-click it and choose <b>Extract All</b>. Running it from inside the zip doesn’t work.</p></div></li>
+      <li><div><h3>Open samesum.exe</h3><p>It’s in the <code>samesum</code> folder. A black window shows for a moment, then samesum opens in a window of its own.</p></div></li>
+      <li><div><h3>Press “Try the sample”</h3><p>You’ll see a converted report without needing a file of your own. The <a href="guide.html#sample">guide</a> goes on from there.</p></div></li>
+    </ol>
+    <p class="note"><b>Windows may warn you the first time.</b> samesum isn’t signed with a paid certificate, so Windows can say it doesn’t know the publisher. If you downloaded it from this page, choose <b>More info</b>, then <b>Run anyway</b>. If your company blocks unknown programs, ask your IT team first.</p>
+  </section>
+
+  <section>
+    <h2>Check the download</h2>
+    <p>Each version comes with a SHA-256 code, in <a href="https://github.com/zawad-monsur/samesum/releases/latest/download/samesum-windows.zip.sha256">samesum-windows.zip.sha256</a>. It should be the same as what this PowerShell command prints. Capital letters don’t matter:</p>
+    <pre tabindex="0" aria-label="Command"><code>Get-FileHash samesum-windows.zip</code></pre>
+    <p>GitHub builds the file from the public source code, runs the tests, then starts the program and prints the sample before it’s published.</p>
+  </section>
+
+  <section>
+    <h2>Mac, Linux, or from the source</h2>
+    <p>There’s no ready download for Mac or Linux yet. The tests pass on Linux. Nobody has tried it on a Mac. You need the <a href="https://dotnet.microsoft.com/download">.NET 10 SDK</a>, Node 22 or later and Git.</p>
+    <pre tabindex="0" aria-label="Commands"><code>git clone https://github.com/zawad-monsur/samesum
+cd samesum/web
+npm ci
+npm run build
+cd ..
+dotnet run --project src/Samesum.App</code></pre>
+  </section>
+
+  <section>
+    <h2>Update or remove it</h2>
+    <p>To update, download the new version and delete the old folder. samesum doesn’t check for updates by itself.</p>
+    <p>To remove it, delete the folder. Its window also keeps a browser profile in <code>%LOCALAPPDATA%\samesum</code>, which you can delete too.</p>
+  </section>
+</main>
+<footer><p>samesum is not connected with SAP. Crystal Reports is a trademark of SAP.</p><a href="https://github.com/zawad-monsur/samesum/issues">Report a problem</a><a href="https://github.com/zawad-monsur/samesum/blob/main/LICENSE">Licence</a></footer>
+</body>
+</html>

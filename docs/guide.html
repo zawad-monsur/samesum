@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to use samesum: the guide</title>
+<meta name="description" content="How to scan a system for Crystal Reports, convert the reports, load real rows, and check the new report against the old one with samesum.">
+<meta name="theme-color" content="#16271f">
+<link rel="canonical" href="https://zawad-monsur.github.io/samesum/guide.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="How to use samesum: the guide">
+<meta property="og:description" content="How to scan a system for Crystal Reports, convert the reports, load real rows, and check the new report against the old one with samesum.">
+<meta property="og:url" content="https://zawad-monsur.github.io/samesum/guide.html">
+<meta property="og:image" content="https://zawad-monsur.github.io/samesum/img/card.png">
+<meta property="og:image:alt" content="samesum: move off Crystal Reports without losing a figure">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="guide.html#main">Skip to the text</a>
+<header class="bar"><a class="brand" href="./" translate="no">samesum</a><a href="guide.html" aria-current="page">Guide</a><a href="download.html">Download</a><a href="https://github.com/zawad-monsur/samesum">GitHub</a></header>
+<main id="main" class="inner">
+<h1>How to use samesum</h1>
+  <p class="lead">From a folder of <code>.rpt</code> files to new reports you’ve checked. New here? <a href="#sample">Try the sample</a> first.</p>
+  <div class="guide">
+    <nav class="contents" aria-label="In this guide"><ol><li><a href="#start">Start samesum</a></li><li><a href="#sample">Try the sample</a></li><li><a href="#scan">Scan a whole system</a></li><li><a href="#convert">Convert the reports</a></li><li><a href="#design">Choose the design</a></li><li><a href="#edit">Edit a report</a></li><li><a href="#rows">Load real rows</a></li><li><a href="#check">Check it against Crystal</a></li><li><a href="#use">Use the new report</a></li><li><a href="#commands">Use the command line</a></li><li><a href="#trouble">When something goes wrong</a></li></ol></nav>
+    <div>
+  <section id="start">
+    <h2>Start samesum</h2>
+    <p><a href="download.html">Download the zip</a>, unzip it and open <code>samesum.exe</code>. It opens in its own window, using the Edge or Chrome that’s already on your PC. Close the window and samesum stops.</p>
+    <p>If you’d rather use your normal browser, open a terminal in the samesum folder, run this and go to <code>http://localhost:5210</code>:</p>
+    <pre tabindex="0" aria-label="Command"><code>.\samesum.exe serve</code></pre>
+    <figure><img src="img/start.webp" loading="lazy" width="2400" height="1720" alt="The first screen: choose the project folder or paste its path, open a .rpt file, try the sample, or compare two outputs"><figcaption>The first screen. Everything starts here.</figcaption></figure>
+  </section>
+
+  <section id="sample">
+    <h2>Try the sample</h2>
+    <p>Press <b>Try the sample</b>. It opens a small sales report with made-up orders. Switch between <b>Same design</b> and <b>Beautified</b>, change the colour, and watch the green bar: it says whether every figure is still there.</p>
+  </section>
+
+  <section id="scan">
+    <h2>Scan a whole system</h2>
+    <p>Press <b>Choose the project folder</b> and pick the folder that holds your code and your <code>.rpt</code> files. For a big project, pasting the path and pressing <b>Scan</b> is quicker. Your folder is only read.</p>
+    <p>You get a list of every report, with:</p>
+    <ul>
+      <li>whether it’s ready to convert, needs a check afterwards, or can’t be read</li>
+      <li>where its rows come from: the page, or the database</li>
+      <li>which files and lines in your code use it. Click a report’s name to see them</li>
+    </ul>
+    <p>Below the list are the reports your code asks for that don’t exist, and the places that look in the wrong folder. <b>Download this list</b> saves it all as a page you can send to someone.</p>
+    <p class="note">“Not found in code” doesn’t prove a report is unused. Its name may come from the database.</p>
+  </section>
+
+  <section id="convert">
+    <h2>Convert the reports</h2>
+    <p>Tick the reports you want. All the readable ones are ticked to begin with. Choose <b>Same design</b> or <b>Beautified</b>, press <b>Convert</b>, then <b>Download the zip</b>. This is what’s in it:</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th scope="col">In the zip</th><th scope="col">What it is</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><code>originals/</code></th><td>Every <code>.rpt</code> as it was. This is your backup.</td></tr>
+        <tr><th scope="row"><code>converted/</code></th><td>The new reports, for the open-source Majorsilence engine.</td></tr>
+        <tr><th scope="row"><code>power-bi/</code></th><td>The same reports for Power BI Report Builder and SSRS.</td></tr>
+        <tr><th scope="row"><code>previews/</code></th><td>A PDF of each new report, printed from made-up rows.</td></tr>
+        <tr><th scope="row"><code>queries/</code></th><td>A starting query for each table, for reports that read the database themselves.</td></tr>
+        <tr><th scope="row"><code>conversion-list.csv</code></th><td>What to look at in each report before you use it. Read this first.</td></tr>
+        <tr><th scope="row"><code>inventory.html</code></th><td>The list from the scan.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="design">
+    <h2>Choose the design</h2>
+    <p>Open one report with <b>Open a .rpt file</b>, or with <b>Open</b> in the list of a system.</p>
+    <p><b>Same design</b> keeps the report as Crystal had it. <b>Beautified</b> spreads the columns over the page, lines up headings and totals, and draws a cleaner table. For that one you can also choose:</p>
+    <ul>
+      <li><b>Colour</b>, for the headings and lines</li>
+      <li><b>Table</b>: striped, grid or lines</li>
+      <li><b>Rows</b>: roomy or compact</li>
+      <li><b>Fit columns to page</b> and <b>Turn page sideways</b></li>
+    </ul>
+    <p>Each change is compared with the unchanged design straight away. If anything needs your eye, it’s listed above the preview.</p>
+  </section>
+
+  <section id="edit">
+    <h2>Edit a report</h2>
+    <p>Under <b>Edit</b>, click anything on the page. Drag it or use the arrow keys to move it, and change its text, size, colour or alignment on the right. You can hide it, add new text, or change a formula.</p>
+    <figure><img src="img/edit.webp" loading="lazy" width="2400" height="1600" alt="The edit screen: the report’s sections on the left, and the text, place, size and colour of the chosen heading on the right"><figcaption>The “Net amount” heading, ready to change.</figcaption></figure>
+    <p><b>Undo</b> takes back the last change. If an edit changes a figure, samesum says so.</p>
+    <p class="note"><b>Edits aren’t saved.</b> Export the report before you close it.</p>
+  </section>
+
+  <section id="rows">
+    <h2>Load real rows</h2>
+    <p>Until you load rows, a report prints made-up ones. They show what it looks like, and prove nothing about the old report. Open <b>Rows</b> and choose where the real ones come from.</p>
+    <p><b>CSV or Excel:</b> choose one file for each table. The first line has to hold the column names listed under the file box. In Excel, only the first sheet is read. Write dates as <code>2026-12-31</code>.</p>
+    <p><b>SQL Server:</b> give a connection string and check the query. The connection string is kept only while the query runs. Use a login that can only read.</p>
+    <p>On Oracle or another database, run the query there and save the result as CSV.</p>
+    <figure><img src="img/rows.webp" loading="lazy" width="2400" height="1440" alt="The rows screen, with a parameter, a choice of CSV, Excel or SQL Server, and the column names the file needs"><figcaption>The sample needs one table, Orders, and one parameter.</figcaption></figure>
+  </section>
+
+  <section id="check">
+    <h2>Check it against Crystal</h2>
+    <ol>
+      <li>Run the old report in Crystal and export it as PDF. Excel and CSV work too.</li>
+      <li>In samesum, load the same rows and fill in the same parameters.</li>
+      <li>Under <b>Check</b>, choose the old file and press <b>Compare</b>.</li>
+    </ol>
+    <p>The answer is one of these:</p>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th scope="col">It says</th><th scope="col">It means</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Same</th><td>Every figure and every word matches.</td></tr>
+        <tr><th scope="row">Needs a look</th><td>The figures match, but some only after rounding, or the wording, a place on the page or the number of pages differs. Read the list.</td></tr>
+        <tr><th scope="row">Different</th><td>A figure changed, or a line with figures is missing or extra. Don’t use the report until you know why.</td></tr>
+        <tr><th scope="row">Cannot tell</th><td>There are no figures to compare, or too few could be matched. Check it by hand.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Click a difference to see it marked on both pages. <b>Print sign-off</b> prints the result with a line for a name and date.</p>
+    <p class="note">The check reads text. It can’t see text that’s covered, cut off or part of a picture, so look at the pages too.</p>
+    <p>You can also check two files from anywhere, with <b>Compare two outputs</b> on the first screen.</p>
+  </section>
+
+  <section id="use">
+    <h2>Use the new report</h2>
+    <p>Press <b>Export</b>. PDF, Excel and CSV give you the printed result. The other two give you the report itself, as a zip:</p>
+    <ul>
+      <li><b>Converted report (.rdl)</b> is for the open-source <a href="https://github.com/majorsilence/Reporting">Majorsilence Reporting</a> engine, which you can use in a .NET program.</li>
+      <li><b>For Power BI and SSRS (.rdl)</b> is for Microsoft’s tools. Put in your own server and database, and check the query. The <code>READ-ME.txt</code> beside it lists the steps.</li>
+    </ul>
+    <p>The Power BI and SSRS files haven’t been opened in Microsoft’s own tools yet, only in a community port of its engine. Try one report before you plan on all of them.</p>
+    <p>Keep Crystal running until each report has passed the check on real rows.</p>
+  </section>
+
+  <section id="commands">
+    <h2>Use the command line</h2>
+    <p>Everything but editing works without the window. Open a terminal in the samesum folder. In PowerShell, start each command with <code>.\samesum.exe</code>.</p>
+    <pre tabindex="0" aria-label="Commands"><code># List every report in a system
+samesum scan C:\Projects\Shop reports.html
+
+# Convert the whole system
+samesum package C:\Projects\Shop converted.zip --beautify
+
+# Convert a folder of reports
+samesum convert C:\Reports C:\Converted --accent "#1F5F5B" --table grid
+
+# Compare two files, or two folders by file name
+samesum compare old.pdf new.pdf --ignore-clock</code></pre>
+    <p><code>--ignore-clock</code> leaves out the time of printing. <code>compare</code> exits with 0 when the two match, 1 when they differ or need a look, and 2 when it couldn’t run, so you can use it in a script. <code>samesum help</code> lists all the options.</p>
+  </section>
+
+  <section id="trouble">
+    <h2>When something goes wrong</h2>
+    <h3>Windows won’t open it</h3>
+    <p>See <a href="download.html">the note on the download page</a>. If you get an error about missing files, unzip the whole folder first.</p>
+    <h3>The report prints empty</h3>
+    <p>If samesum says that none of the rows match, the tables you loaded have no values in common in the columns that link them. Load rows that belong together.</p>
+    <h3>An amount or date prints blank</h3>
+    <p>Some reports keep amounts as text. A row that holds something else there, such as “n/a”, prints blank, and samesum warns you. Some formulas can’t be converted either. They’re listed above the preview.</p>
+    <h3>“This PDF has no text in it”</h3>
+    <p>It’s a scan. Export the PDF from Crystal again rather than scanning paper.</p>
+    <h3>The check says “Different”, but the pages look alike</h3>
+    <p>First make sure both were printed from the same rows and parameters. If they were, click the first difference to see where it is. If it’s a mistake in samesum, please report it.</p>
+    <h3>A report doesn’t convert</h3>
+    <p><a href="https://github.com/zawad-monsur/samesum/issues/new/choose">Open an issue on GitHub</a> with the message you got. If you can share the file, remove private data first: issues are public.</p>
+  </section>
+    </div>
+  </div>
+</main>
+<footer><p>samesum is not connected with SAP. Crystal Reports is a trademark of SAP.</p><a href="https://github.com/zawad-monsur/samesum/issues">Report a problem</a><a href="https://github.com/zawad-monsur/samesum/blob/main/LICENSE">Licence</a></footer>
+</body>
+</html>

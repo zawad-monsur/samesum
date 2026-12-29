@@ -1,0 +1,40 @@
+name: A report converts or prints wrongly
+description: A .rpt that does not open, a wrong or missing figure, or a layout that is off.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public.** Take out company names, people's names and anything else private before you attach a file.
+  - type: dropdown
+    id: what
+    attributes:
+      label: What is wrong?
+      options:
+        - A figure is wrong or missing
+        - The check says "Same" but something differs
+        - The check says "Different" but nothing differs
+        - The report does not open or convert
+        - The layout, a chart or the number of pages is off
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What did you see, and what did you expect?
+      description: Copy any message samesum showed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The steps, and the design (Same or Beautified). If you can share the .rpt and Crystal's PDF without private data, drop them here in a zip.
+  - type: input
+    id: version
+    attributes:
+      label: Version of samesum
+      description: From the release you downloaded, or the commit you built.
+    validations:
+      required: true

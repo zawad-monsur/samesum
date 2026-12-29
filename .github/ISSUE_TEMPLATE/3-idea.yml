@@ -1,0 +1,10 @@
+name: An idea, or a question about samesum Switch
+description: Something samesum should do, or the paid add-on for live WebForms sites.
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: What do you need, and why?
+      description: For Switch, say roughly how many reports you have and what your site runs on. Leave out private details, since issues are public.
+    validations:
+      required: true

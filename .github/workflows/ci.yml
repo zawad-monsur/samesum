@@ -10,10 +10,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - run: npm ci
         working-directory: web
@@ -21,7 +21,10 @@ jobs:
         working-directory: web
       - run: dotnet test Samesum.slnx
       - if: runner.os == 'Windows'
-        run: dotnet publish src/Samesum.App -c Release -r win-x64 --self-contained -o samesum-win
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0' }
+          dotnet publish src/Samesum.App -c Release -r win-x64 --self-contained -o samesum-win -p:Version=$version
       # The program itself, not only its tests: start it and print the sample.
       - if: runner.os == 'Windows'
         shell: pwsh
@@ -38,7 +41,7 @@ jobs:
       - if: runner.os == 'Windows'
         run: Copy-Item LICENSE, THIRD-PARTY.md, README.md samesum-win
       - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: samesum-windows, path: samesum-win }
 
   release:
@@ -48,9 +51,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: samesum-windows, path: samesum-win }
-      - run: zip -qr samesum-windows.zip samesum-win && gh release create "$GITHUB_REF_NAME" samesum-windows.zip --prerelease --generate-notes --title "samesum $GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v8
+        with: { name: samesum-windows, path: samesum }
+      # The website links to the newest release by this file name. GitHub leaves a pre-release out of "latest".
+      - run: |
+          zip -qr samesum-windows.zip samesum
+          sha256sum samesum-windows.zip > samesum-windows.zip.sha256
+          gh release create "$GITHUB_REF_NAME" samesum-windows.zip samesum-windows.zip.sha256 --generate-notes --title "samesum $GITHUB_REF_NAME" --notes "Unzip \`samesum-windows.zip\` and open \`samesum.exe\`. There is nothing to install. This is an early version: check every report before you rely on it. [Guide](https://zawad-monsur.github.io/samesum/guide.html)"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

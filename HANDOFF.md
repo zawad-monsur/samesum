@@ -32,7 +32,7 @@ The last line serves http://localhost:5210. Without `-- serve`, the app opens in
 | `src/Samesum.Core/Systems` | Scans a project folder, converts many reports, writes the zip |
 | `src/Samesum.App` | Command line, local web server and window |
 | `web/src` | The React screens |
-| `docs` | The website, for GitHub Pages |
+| `docs` | The website, for GitHub Pages: plain HTML with one `site.css`. The bar and the footer are repeated in each page |
 | `tests/Samesum.Tests` | The tests |
 
 `Majorsilence.Crystal.RptEngine` parses the `.rpt` files and prints the reports.
@@ -52,11 +52,11 @@ The live switch is a separate paid add-on. If a `switch/` folder with its code i
 
 Set `SAMESUM_REPORTS` to a folder of `.rpt` files to run the conversion tests on them too. For the fonts, run the tests once on a computer without Calibri or Carlito: that is how a real bug got through.
 
-GitHub Actions runs the tests on Linux and Windows, publishes the Windows program, starts it and checks the 269 figures of the sample. A tag that starts with `v` makes a release.
+GitHub Actions runs the tests on Linux and Windows, publishes the Windows program, starts it and checks the 269 figures of the sample. A tag that starts with `v` makes a release with `samesum-windows.zip` and its SHA-256 code. The website links to the newest one by that name, so keep the name, and do not mark the release as a pre-release: GitHub leaves those out of `latest`.
 
 ## State
 
-- 223 tests pass on Windows. The first 190 also pass on Linux; the rest run there with the next push.
+- 223 tests pass on Windows and Linux.
 - A company HR system was scanned and converted on its own computer: 60 reports in two copies, all converted. That turned up faults in the scan and the comparison, now fixed with tests.
 - 199 real report files convert. 162 were also tried in a community port of Microsoft's report engine, and all open. The README has the results and what is unproven.
 
@@ -81,6 +81,6 @@ Reports were also printed from the rows of their own queries, on a test database
 2. Draw lines, areas and stacked bars like Crystal too.
 3. Open an exported `.rdl` in Power BI Report Builder and on an SSRS server.
 4. Run the 199 public files again, since the comparison changed on 28 December 2026. Then look into the 43 reports whose figures in Microsoft's engine could not be confirmed automatically, and the 3 that print `#Error`. One subtracts two dates, which Crystal counts in days. The other two were given made-up text where they expect a date.
-5. Make a first release, and turn on GitHub Pages for `main` and `/docs`.
+5. Make a first release (tag `v0.1.0`), then turn on GitHub Pages for `main` and `/docs`, in that order: before the release, the download link leads nowhere.
 
 Known gaps are under Limits in the README.
