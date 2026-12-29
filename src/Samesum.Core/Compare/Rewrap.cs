@@ -13,6 +13,46 @@ internal static class Rewrap
 {
     private const int LongestParagraph = 60;
 
+    /// <summary>
+    /// A long code without a space, cut where its column ends: “00012304” with “5” under it on one side and “000123045” on
+    /// the other, or cut at another letter. Both sides get the whole word, but only when both have exactly the same one.
+    /// </summary>
+    public static (List<Line>, List<Line>) Words(List<Line> old, List<Line> now)
+    {
+        List<Cut> a = Cuts(old), b = Cuts(now);
+        if (a.Count + b.Count == 0) return (old, now);
+        return (Whole(old, a, b, now), Whole(now, b, a, old));
+
+        static List<Line> Whole(List<Line> lines, List<Cut> own, List<Cut> others, List<Line> other)
+        {
+            var split = others.Select(c => (c.Word.Raw, c.Rest.Raw)).ToHashSet();
+            var known = other.SelectMany(l => l.Tokens).Select(t => t.Raw).Concat(others.Select(c => c.Word.Raw + c.Rest.Raw)).ToHashSet();
+            var grown = new Dictionary<Token, Token>(ReferenceEqualityComparer.Instance);
+            var gone = new HashSet<Token>(ReferenceEqualityComparer.Instance);
+            foreach (var (word, rest) in own)
+                if (!split.Contains((word.Raw, rest.Raw)) && known.Contains(word.Raw + rest.Raw) && !gone.Contains(word) && !grown.ContainsKey(rest) && gone.Add(rest))
+                    grown[word] = word with { Raw = word.Raw + rest.Raw };
+            if (gone.Count == 0) return lines;
+            return lines.Select(l => l.Tokens.Any(t => gone.Contains(t) || grown.ContainsKey(t)) ? l.With(l.Tokens.Where(t => !gone.Contains(t)).Select(t => grown.GetValueOrDefault(t, t)).ToList()) : l).Where(l => l.Tokens.Count > 0).ToList();
+        }
+    }
+
+    private sealed record Cut(Token Word, Token Rest);
+
+    private const int LongWord = 6;
+
+    // A word with the piece right under its first letter. Never two amounts: 123456 above 7 is not 1234567.
+    private static List<Cut> Cuts(List<Line> lines)
+    {
+        var cuts = new List<Cut>();
+        for (int i = 0; i < lines.Count; i++)
+            foreach (var word in lines[i].Tokens.Where(t => t.Kind == TokenKind.Text && t.Raw.Length >= LongWord && t.Raw.Any(char.IsDigit) && !NumberReader.IsDateOrTime(t.Raw)))
+                for (int k = i + 1; k < lines.Count && k <= i + 4 && lines[k].Page == lines[i].Page && lines[k].Baseline - lines[i].Baseline <= lines[i].Height * 1.8; k++)
+                    if (lines[k].Baseline - lines[i].Baseline > lines[i].Height * 0.5 && lines[k].Tokens.FirstOrDefault(t => Math.Abs(t.Left - word.Left) < 1) is { } rest
+                        && NumberReader.Read(word.Raw + rest.Raw, 0, 0, '.').Kind == TokenKind.Text) { cuts.Add(new Cut(word, rest)); break; }
+        return cuts;
+    }
+
     /// <summary>The lines of <paramref name="now"/>, with its paragraphs broken where <paramref name="old"/> breaks them.</summary>
     public static List<Line> Paragraphs(List<Line> old, List<Line> now)
     {
@@ -77,9 +117,10 @@ internal static class Rewrap
         for (int k = 0; k < lines.Count; k++)
         {
             var (line, tokens) = (lines[k], lines[k].Tokens);
+            // An empty field leaves a wide gap between two words: “Allowance Tk.      in each month”.
             // A number or letter in front of the first line stands apart: “1.  a)  Your salary”.
             for (int t = k == 0 ? Math.Min(3, tokens.Count) : 1; t < tokens.Count; t++)
-                if (tokens[t].Left - tokens[t - 1].Right > line.Height * 1.5) return false;
+                if (tokens[t].Left - tokens[t - 1].Right > line.Height * (tokens[t].IsFigure || tokens[t - 1].IsFigure ? 1.5 : 6)) return false;
             if (k + 1 == lines.Count) continue;
             // Running text only turns to a new line when the next word does not fit on this one.
             var next = lines[k + 1].Tokens[0];

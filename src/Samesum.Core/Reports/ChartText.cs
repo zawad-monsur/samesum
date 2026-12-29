@@ -21,7 +21,8 @@ internal static partial class ChartText
     public static string Caution(ChartObject chart, string where)
     {
         string name = $"Chart “{(chart.Title.Trim() is { Length: > 0 } title ? title : chart.Name)}”{where}";
-        return SkippedCharts.Of(chart).Style > LastKnownStyle ? $"{name} is of a kind that cannot be drawn, such as a Gantt chart. It prints as {chart.Kind.ToString().ToLowerInvariant()}s instead, so compare it with the old report."
+        return ChartDrawing.BareGantt(chart) ? $"{name} is a Gantt chart without start and end dates. Crystal prints no bars in it, and neither does samesum. In a file for Power BI or SSRS it shows columns."
+            : SkippedCharts.Of(chart).Style > LastKnownStyle ? $"{name} is of a kind that cannot be drawn, such as a Gantt chart. It prints as {chart.Kind.ToString().ToLowerInvariant()}s instead, so compare it with the old report."
             : !ChartDrawing.Draws(chart) ? $"{name} is redrawn as a picture, so the check cannot read the figures on it. Check it by eye."
             : chart.Kind is ChartKind.Column && chart.DataPoints is not (ChartDataPoints.Value or ChartDataPoints.LabelAndValue) ? $"{name} is drawn again from the rows. Its bars carry no figures, so the check cannot read them. Check it by eye."
             : $"{name} is drawn again from the rows, with its figures as text. Check how it looks.";

@@ -1,6 +1,7 @@
 using System.Data;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
+using System.Xml.Linq;
 using Majorsilence.Crystal.Model;
 using Majorsilence.Crystal.Parser;
 using Majorsilence.Crystal.RptEngine;
@@ -169,11 +170,30 @@ public static class ReportRenderer
     {
         var prepared = await PrepareAsync(null, report, overrides, folder, warnings);
         foreach (var (stem, sub) in RenderPrep.SubreportDefinitionsByCompanion(report))
-            if (Path.Combine(folder, stem + ".rdl") is var file && File.Exists(file)) File.WriteAllText(file, ChartText.Print(File.ReadAllText(file), sub, numbered: true, drawing));
+            if (Path.Combine(folder, stem + ".rdl") is var file && File.Exists(file)) File.WriteAllText(file, BreakOnlyBetween(ChartText.Print(File.ReadAllText(file), sub, numbered: true, drawing)));
         var engineReport = await new RDLParser(ChartText.Print(prepared.Rdl, report, numbered: true, drawing)) { Folder = folder, SkipDatabaseSchemaValidation = true }.Parse();
         await prepared.PushDataAsync(engineReport);
         await engineReport.RunGetData(prepared.Parameters!);
         return engineReport;
+    }
+
+    // A new page after each group has nothing to start after the last one. In a subreport the engine starts it all the same,
+    // finds the subreport running on to a second page, and moves the whole of it to a page of its own.
+    private static string BreakOnlyBetween(string rdl)
+    {
+        if (!rdl.Contains("<PageBreakAtEnd>true</PageBreakAtEnd>")) return rdl;
+        var page = XDocument.Parse(rdl, LoadOptions.PreserveWhitespace);
+        foreach (var table in page.Descendants().Where(e => e.Name.LocalName == "Table"))
+        {
+            var ns = table.Name.Namespace;
+            if (!Prints(table.Element(ns + "Footer")) && table.Element(ns + "TableGroups")?.Element(ns + "TableGroup")?.Element(ns + "Grouping")?.Element(ns + "PageBreakAtEnd") is { Value: "true" } after)
+                after.ReplaceWith(new XElement(ns + "PageBreak", new XElement(ns + "BreakLocation", "Between")));
+        }
+        return page.Declaration is { } declaration ? declaration + Environment.NewLine + page.ToString(SaveOptions.DisableFormatting) : page.ToString(SaveOptions.DisableFormatting);
+
+        // The converter writes the table once more for when there are no rows, hidden when there are.
+        static bool Prints(XElement? footer) => footer is not null && footer.Descendants().Where(e => e.Name.LocalName == "TableRow")
+            .Any(r => r.Elements().FirstOrDefault(e => e.Name.LocalName == "Visibility")?.Value.Trim() is not { } hidden || hidden != "true" && !hidden.StartsWith("=CountRows(", StringComparison.Ordinal));
     }
 
     // The public API takes only a .rpt stream, and a restyled or edited report exists only as a

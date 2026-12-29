@@ -61,9 +61,10 @@ Give `compare` two folders to check many reports at once. Files are matched by n
 | 44 sample reports from an ERP product | All converted. Beautified changed no figures. 3 print no figures, so there was nothing to check in those. |
 | 155 report files from two public HR systems | All converted. When beautified, 29 were flagged for a person to check, 9 of them over figures. A separate count of every number in those 9 found none lost: lines had been regrouped, or columns already overlapped in the original. |
 | The Power BI and SSRS files, in Microsoft's report engine | Tried with a [community port](https://www.nuget.org/packages/ReportViewerCore.NETCore) of that engine. All 162 files tried open: the 44 above and 118 from the HR systems. No amounts changed in the 44. In the 118, an automated count confirmed 75. The other 43 still need a person to compare them, and 3 of those print `#Error` in a column. |
-| 60 reports of a company HR system: 46 in its live copy, with 2,556 code files, and 14 more in an older copy | All converted. Beautified lost no figures, but one form is reported as different by mistake, because its lines fall on other pages. In those that print figures, 19,695 comparisons were made with a figure, date or time changed or dropped, or two swapped. None passed as the same. In one, swapped clause numbers in a letter that already had 912 wording differences added nothing to the list. |
-| The 61 files of that system, printed by SAP's own Crystal engine from the same made-up rows | In its own design, 40 match in every figure and word, and 6 without figures match in every word. In 11 all figures match, and some wording is cut, wrapped or placed differently. 1 differs, because samesum prints columns that Crystal cut off at the edge of the paper. 2 are empty, and 1 is a Gantt chart, which samesum prints as columns. 6 of the 61 come out with another number of pages. |
-| The same 61 files, with values from a test database in about half of the columns | 43 match in every figure and word, and 3 without figures match in every word. In 11 all figures match. The other 4 are the ones above. |
+| 60 reports of a company HR system: 46 in its live copy, with 2,556 code files, and 14 more in an older copy | All converted. Beautified lost no figures. In those that print figures, 19,937 comparisons were made with a figure, date or time changed or dropped, or two swapped. None passed as the same. In one, swapped clause numbers in a letter that already had 768 wording differences added nothing to the list. |
+| The 61 files of that system, printed by SAP's own Crystal engine from the same made-up rows | In its own design, 41 match in every figure and word, and 7 without figures match in every word. In 10 all figures match, and some wording is cut, wrapped or placed differently. 1 differs, because samesum prints columns that Crystal cut off at the edge of the paper. 2 are empty. All print the same number of pages as Crystal. |
+| The same 61 files, with values from a test database in about half of the columns | 44 match in every figure and word, and 3 without figures match in every word. In 10 all figures match. 1 is a Gantt chart without figures, where some wording differs. The other 3 are the ones above. |
+| 31 of those reports, with the rows their own query gives on a test database | 25 match in every figure and word, and 2 without figures match in every word. In 3 all figures match. 1 is the Gantt chart. All print the same number of pages as Crystal. The queries were run by hand, for at most 300 rows in nearly all of them, and many needed their fixed ID filter opened. 13 more reports have a query that gave no rows or did not run there. |
 | One price changed by a cent | The check found the price, its line, the subtotal and the grand total. |
 
 The first three were run before the check was improved on 28 December 2026, and have not been repeated since.
@@ -72,7 +73,7 @@ All of these used made-up rows. "Changed no figures" means compared with samesum
 
 **Not tested yet:**
 
-- Against real Crystal output from the rows a live report gets from its own query. The comparisons with Crystal above used made-up rows, or real values put together by column name.
+- Against a report printed by a live system. The comparisons with Crystal above were printed for the test, from made-up rows or a test database.
 - In Power BI Report Builder, the Power BI service or an SSRS server themselves.
 - By a person on Windows. An automated check builds it there, runs the tests, starts it and prints the sample.
 
@@ -90,9 +91,9 @@ If you can share an `.rpt` and its Crystal PDF, with private data removed, pleas
 - An amount kept as text prints blank where a row holds something else, such as “n/a”. samesum warns when that happens.
 - Some parts of a report cannot be read from the file. If a chart is lost, or columns are read but nothing shows them, the scan says so.
 - Pies, doughnuts and plain bar charts are drawn again from the rows to look like Crystal's, with their figures as text that the check can read. Beautified draws them flat, in its own colours. Lines, areas, stacked bars and charts in the Excel, Power BI and SSRS files are drawn by the report engine and look different. In a PDF such a chart is a picture, and the check cannot read the figures on it.
-- A kind of chart that samesum cannot draw, such as a Gantt chart, prints as columns, with a warning.
+- A Gantt chart is drawn from its start and end dates, and was compared with only one Crystal report. Other kinds that samesum cannot draw print as columns, with a warning.
 - Columns that stand past the right edge of the paper make the page wider, and samesum says so. Crystal can cut them off.
-- A report whose subreport ends with a page break can print on more pages than in Crystal. One report took 49 pages instead of 24, with every figure the same.
+- If the new report has another number of pages than the old one, the check says so.
 - "Not found in code" does not prove a report is unused. Its name may come from the database.
 - The check reads text. It cannot see text that is covered, cut off or part of a picture.
 

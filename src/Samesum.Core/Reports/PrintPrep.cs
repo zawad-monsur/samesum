@@ -18,7 +18,10 @@ internal static class PrintPrep
             LeaveOutHiddenText(part);
             SplitFrames(part);
             KeepBlankRows(part);
+            KeepBlankBands(part);
+            GoOnBelow(part);
             StackExactly(part);
+            HeaderOnItsOwnPage(part);
             StartOnNewPage(part);
         }
         if (Widen(report) is { } note) notes.Add(note);
@@ -103,7 +106,7 @@ internal static class PrintPrep
         if (report.Sections.All(s => s.Objects.Count == 0)) return;
         var blank = report.Sections.Where(s => s is { Type: SectionType.Details, Suppress: false, SuppressBlank: false, HeightTwips: > 0 } && s.Objects.Count == 0).ToList();
         foreach (var section in blank)
-            section.Objects.Add(new TextObject { Name = "SamesumBlankRow", Text = " ", Bounds = new ObjectBounds(0, 0, 100, section.HeightTwips), Format = new ObjectFormat { FontName = "Arial", FontSize = 1 } });
+            section.Objects.Add(Blank(section.HeightTwips));
         // A frame that ends in such a row would be closed again under each of them.
         foreach (var section in report.Sections.Where(s => s.Type != SectionType.Details))
             foreach (var shape in section.Objects.OfType<ShapeObject>().Where(s => s.EndSection is { } end && blank.Contains(end)))
@@ -112,6 +115,51 @@ internal static class PrintPrep
                 shape.Bounds = shape.Bounds with { Height = Math.Max(0, section.HeightTwips - shape.Bounds.Top - 10) };
             }
     }
+
+    /// <summary>An empty page header or report footer takes its height in Crystal too, and that can be what starts one more page.</summary>
+    private static void KeepBlankBands(ReportDefinition report)
+    {
+        if (report.Sections.All(s => s.Objects.Count == 0)) return;
+        foreach (var section in report.Sections.Where(s => s is { Type: SectionType.PageHeader or SectionType.ReportFooter, Suppress: false, SuppressBlank: false, HeightTwips: > 0 } && s.Objects.Count == 0 && string.IsNullOrWhiteSpace(s.SuppressFormula)))
+        {
+            section.Objects.Add(Blank(section.HeightTwips));
+            // The converter passes over a report footer unless something is drawn in it: a hair of a line, white.
+            if (section.Type == SectionType.ReportFooter)
+                section.Objects.Add(new LineObject { Name = "", Bounds = new ObjectBounds(0, 0, 10, 0), Format = new ObjectFormat { BorderColor = "#FFFFFF", BorderWidthTwips = 1, BorderTop = 1 } });
+        }
+    }
+
+    /// <summary>
+    /// A row taller than the page has room for goes on over the end in Crystal, even when all that is left of it is blank.
+    /// The rest is a row of its own here, which finds no room and starts the next page.
+    /// </summary>
+    private static void GoOnBelow(ReportDefinition report)
+    {
+        var details = report.Sections.Where(s => s.Type == SectionType.Details && !s.Suppress).ToList();
+        if (details is not [{ Objects.Count: > 0 } only] || report.Groups.Count > 0 || !string.IsNullOrWhiteSpace(only.SuppressFormula)) return;
+        int over = only.HeightTwips - Room(report), used = only.Objects.Max(o => o.Bounds.Top + o.Bounds.Height);
+        if (over <= 0 || used > only.HeightTwips - over || only.Objects.Any(o => o is SubreportObject or ShapeObject)) return;
+        var rest = new Section { Type = SectionType.Details, HeightTwips = over, KeepTogether = true };
+        rest.Objects.Add(Blank(over));
+        only.HeightTwips -= over;
+        report.Sections.Insert(report.Sections.IndexOf(only) + 1, rest);
+    }
+
+    /// <summary>A report header that leaves no room for the page header under it has the first page to itself.</summary>
+    private static void HeaderOnItsOwnPage(ReportDefinition report)
+    {
+        int header = report.Sections.Where(s => s.Type == SectionType.ReportHeader && !s.Suppress).Sum(s => s.HeightTwips);
+        int last = report.Sections.FindLastIndex(s => s.Type == SectionType.ReportHeader && !s.Suppress);
+        if (last >= 0 && header <= Room(report) + Header(report) && header > Room(report)) typeof(Section).GetProperty(nameof(Section.NewPageAfter))!.SetValue(report.Sections[last], true);
+    }
+
+    private static int Header(ReportDefinition report) => report.Sections.Where(s => s.Type == SectionType.PageHeader && !s.Suppress).Sum(s => s.HeightTwips);
+
+    // Between the page header and the page footer.
+    private static int Room(ReportDefinition report) => report.Page.HeightTwips - report.Page.TopMarginTwips - report.Page.BottomMarginTwips - Header(report)
+        - report.Sections.Where(s => s.Type == SectionType.PageFooter && !s.Suppress).Sum(s => s.HeightTwips);
+
+    private static TextObject Blank(int height) => new() { Name = "SamesumBlankRow", Text = " ", Bounds = new ObjectBounds(0, 0, 100, height), Format = new ObjectFormat { FontName = "Arial", FontSize = 1 } };
 
     /// <summary>
     /// Without rows of its own a report is laid out as bands, each pushed down by those that end above it.

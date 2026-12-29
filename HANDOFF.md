@@ -22,7 +22,7 @@ The last line serves http://localhost:5210. Without `-- serve`, the app opens in
 | Place | What it does |
 |---|---|
 | `src/Samesum.Core/Reports` | Reads a `.rpt`, applies edits and restyling, prints it, writes `.rdl` |
-| `Reports/Beautifier*.cs` | The Beautified design. Checks its own work, so no field is lost |
+| `Reports/Beautifier*.cs` | The Beautified design. Checks its own work, so no field is lost. `Beautifier.Centre.cs` keeps headers centred |
 | `Reports/MicrosoftRdl.cs` | Rewrites the converter's `.rdl` for Power BI Report Builder and SSRS |
 | `Reports/Typefaces.cs` | Fonts for measuring. Always go through it: a font that is not installed measures as zero |
 | `src/Samesum.Core/Compare` | Reads PDF, Excel and CSV, and compares the figures and wording |
@@ -56,7 +56,7 @@ GitHub Actions runs the tests on Linux and Windows, publishes the Windows progra
 
 ## State
 
-- 190 tests pass on Windows. The first 90 also pass on Linux; the rest run there with the next push.
+- 223 tests pass on Windows. The first 190 also pass on Linux; the rest run there with the next push.
 - A company HR system was scanned and converted on its own computer: 60 reports in two copies, all converted. That turned up faults in the scan and the comparison, now fixed with tests.
 - 199 real report files convert. 162 were also tried in a community port of Microsoft's report engine, and all open. The README has the results and what is unproven.
 
@@ -69,13 +69,15 @@ Still open:
 - The parser drops a chart that has no category. `SkippedCharts.cs` puts those back, using the parser's own hidden methods through reflection, so check it whenever the Majorsilence.Crystal package is updated. If it stops working, the charts are counted as lost and samesum says so.
 - `ChartDrawing.cs` draws pies, doughnuts and plain bars on the finished PDF pages. `ChartText.cs` puts their figures on the page as hidden marks, which are read and removed. The sizes and shades were measured in Crystal's own PDFs of six reports, so another kind of layout may still look different: compare the pictures, not only the verdict. The check also reads text that stands off the page.
 - When bars get a scale and raised edges is a guess from those few reports. The box round a legend is read from the chart's own stream, in `SkippedCharts.cs`.
-- A Gantt chart (kind 13 in the file) prints as columns, with a warning.
-- When a beautified form breaks over other pages, the comparison can call it different although nothing is lost.
-- A page break at the end of a subreport's group moves the subreport to a page of its own, where Crystal only starts the next record on a new page. One report prints 49 pages instead of 24. The comparison does not mention the number of pages, so count them too. Six of the 61 files differ there.
+- A Gantt chart (kind 13 in the file) is drawn from its dates, measured on one Crystal report only.
+- Swapped clause numbers in a letter with hundreds of wording differences get "needs a look", with nothing that points to them.
+- `crystal.pdf` files are only as good as the rows given to Crystal: a picture column has to be passed as bytes, or a report prints short.
+
+Reports were also printed from the rows of their own queries, on a test database. That turned up chart labels in the wrong place, rows of double height in Beautified, and rows that wrap being paired wrongly. After a change to the comparison, damage the figures in Crystal's own prints too, not only in samesum's: only that showed two swapped row numbers passing as the same.
 
 ## What is next
 
-1. Handle a page break at the end of a subreport like Crystal, and have the check report another number of pages.
+1. Compare a few reports printed by a live system with samesum, from the same rows.
 2. Draw lines, areas and stacked bars like Crystal too.
 3. Open an exported `.rdl` in Power BI Report Builder and on an SSRS server.
 4. Run the 199 public files again, since the comparison changed on 28 December 2026. Then look into the 43 reports whose figures in Microsoft's engine could not be confirmed automatically, and the 3 that print `#Error`. One subtracts two dates, which Crystal counts in days. The other two were given made-up text where they expect a date.

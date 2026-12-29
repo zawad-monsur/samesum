@@ -20,7 +20,10 @@ internal sealed class ChartDrawing
 
     private readonly List<Known> known = [];
 
-    public static bool Draws(ChartObject chart) => chart.Kind is ChartKind.Pie or ChartKind.Doughnut
+    /// <summary>A Gantt chart of one amount. It has no start and end dates to draw a bar between, so Crystal prints it without any.</summary>
+    public static bool BareGantt(ChartObject chart) => SkippedCharts.Of(chart) is { Style: 13, Plotted: null };
+
+    public static bool Draws(ChartObject chart) => chart.Kind is ChartKind.Pie or ChartKind.Doughnut || BareGantt(chart)
         || chart is { Kind: ChartKind.Column, DepthEffect: false } && SkippedCharts.Of(chart).Plotted is { } plotted && (chart.Stacking == ChartStacking.None || plotted.Fields.Count == 1);
 
     /// <summary>The start of the text that marks where a chart stands.</summary>
@@ -93,6 +96,7 @@ internal sealed class ChartDrawing
             if (known.Look.Caption.Length > 0)
                 Write(known.Look.Caption, left + width * 0.971, top + height * 0.965, chart.LegendFont, Size(chart.LegendFont, 8) * 1.1, TextAlignEnum.Right, bold: true, italic: true, colour: Color.FromArgb(128, 128, 128));
             if (chart.Kind is ChartKind.Pie or ChartKind.Doughnut) Pie();
+            else if (BareGantt(chart)) Gantt();
             else Bars();
         }
 
@@ -110,10 +114,14 @@ internal sealed class ChartDrawing
 
             // Beautified keeps the angle, so that each label stays on its side of the pie.
             var (tilt, start, thick) = chart.PieView ?? (0, 90, 0);
-            if (modern is not null) (tilt, thick) = (0, 0);
-            double rx = (tilt > 0 ? 0.4347 : 0.42) * Math.Min((frame.Bottom - frame.Top) * height, to - from), ry = rx * (1 - Math.Clamp(tilt, 0, 75) / 90.0);
+            bool names = chart.DataPoints is ChartDataPoints.Label or ChartDataPoints.LabelAndValue, amounts = chart.DataPoints is ChartDataPoints.Value or ChartDataPoints.LabelAndValue;
+            // With nothing but names beside it, Crystal lets the pie grow a little.
+            double rx = (tilt <= 0 ? 0.42 : names && !amounts ? 0.456 : 0.4347) * Math.Min((frame.Bottom - frame.Top) * height, to - from), ry = rx * (1 - Math.Clamp(tilt, 0, 75) / 90.0);
             double depth = tilt > 0 ? rx * thick * 0.00033 : 0;
             double cx = (from + to) / 2, cy = top + (frame.Top + frame.Bottom) / 2 * height - depth * 0.72;
+            // The labels keep the rows they have beside a tilted pie, and a flat one takes the height of that.
+            double highestEdge = cy - ry * 1.06, lowestEdge = cy + ry * 1.085 + depth, reach = 1.3 * rx;
+            if (modern is not null) (rx, ry, cy, depth) = (ry + depth / 2, ry + depth / 2, cy + depth / 2, 0);
             if (total == 0) return;
 
             PointF At(double degrees, double part, double down = 0) =>
@@ -159,7 +167,6 @@ internal sealed class ChartDrawing
                 foreach (var arc in arcs)
                     Line(At(arc.A, ring ? Hole : 0).X, At(arc.A, ring ? Hole : 0).Y, At(arc.A, 1).X, At(arc.A, 1).Y, 1.2, Color.White);
 
-            bool names = chart.DataPoints is ChartDataPoints.Label or ChartDataPoints.LabelAndValue, amounts = chart.DataPoints is ChartDataPoints.Value or ChartDataPoints.LabelAndValue;
             var font = chart.CategoryLabelFont;
             double size = Size(font, 8);
             string Amount(double v) => known.Look.Percent is null ? v.ToString(chart.DataPointFormat ?? "#,##0", CultureInfo.InvariantCulture) : Share(v);
@@ -168,22 +175,23 @@ internal sealed class ChartDrawing
             if (!names && !amounts) return;
 
             int deep = names && amounts ? 2 : 1;
-            double pitch = size * 1.11 * deep, extra = (deep - 1) * size * 1.1;
-            double highest = cy - ry * 1.06 - extra, lowest = cy + ry * 1.085 + depth + extra;
-            // Crystal gives each of a few labels under the pie a row of its own, the lowest slice the lowest.
-            var under = arcs.Select(a => At((a.A + a.B) / 2, 1).Y).Where(y => y >= cy).Order().ToList();
-            // Above the pie the two sides end on the same row.
-            int levels = arcs.Select(a => At((a.A + a.B) / 2, 1)).Where(e => e.Y < cy).GroupBy(e => e.X > cx).Select(g => g.Count()).DefaultIfEmpty(0).Max();
+            double pitch = size * (deep == 1 ? 1.11 : 2.4), extra = (deep - 1) * size * 1.1;
+            double highest = highestEdge - extra, lowest = lowestEdge + (amounts && deep == 1 ? size * 0.9 : extra);
+            // Each side stacks its labels from the outermost row. With figures, where both sides have some, the left starts a line lower at the top and the right a line higher at the bottom.
+            var middles = arcs.Select(a => At((a.A + a.B) / 2, 1)).ToList();
+            double line = amounts ? deep == 1 ? pitch : pitch * 0.55 : 0;
+            bool Both(bool above) => middles.Any(m => m.Y < cy == above && m.X > cx) && middles.Any(m => m.Y < cy == above && m.X <= cx);
+            double topLeft = Both(true) ? line : 0, bottomRight = Both(false) ? line : 0;
             foreach (var side in arcs.Select(a => (Arc: a, Middle: (a.A + a.B) / 2)).GroupBy(a => Math.Cos(a.Middle * Math.PI / 180) > 1e-6))
             {
                 var ordered = side.Select(s => (s.Arc, Edge: At(s.Middle, 1))).OrderBy(s => s.Edge.Y).ToList();
-                double step = ordered.Count > 1 ? Math.Min(pitch, (lowest - highest) / (ordered.Count - 1)) : pitch;
+                double step = ordered.Count > 1 ? Math.Min(pitch, (lowest - highest - (side.Key ? bottomRight : topLeft)) / (ordered.Count - 1)) : pitch;
                 int upper = ordered.Count(s => s.Edge.Y < cy);
-                double end = cx + (side.Key ? 1.3 : -1.3) * rx;
+                double end = cx + (side.Key ? reach : -reach);
                 for (int i = 0; i < ordered.Count; i++)
                 {
                     var (arc, edge) = ordered[i];
-                    double y = i < upper ? highest + (i + (levels <= 3 ? levels - upper : 0)) * step : under.Count <= 3 ? lowest + under.IndexOf(edge.Y) * pitch : lowest - (ordered.Count - 1 - i) * step;
+                    double y = i < upper ? highest + (side.Key ? 0 : topLeft) + i * step : lowest - (side.Key ? bottomRight : 0) - (ordered.Count - 1 - i) * step;
                     string[] says = [.. new[] { names ? arc.Label : null, amounts ? Amount(arc.Value) : null }.OfType<string>()];
                     double wide = says.Max(s => Measure(s, font, size, false));
                     double turn = side.Key ? Math.Min(end, Math.Max(edge.X, left + width - wide - 2)) : Math.Max(end, Math.Min(edge.X, left + wide + 2));
@@ -223,6 +231,60 @@ internal sealed class ChartDrawing
                 if (!lines[i].Colour.IsEmpty) Box(x + pad, line - size * 0.8, size * 0.92, size * 0.92, lines[i].Colour);
                 Write(lines[i].Name, x + pad + 1.54 * size, line, font, size, TextAlignEnum.Left);
                 Write(lines[i].Share, right - pad - 0.3 * size, line, font, size, TextAlignEnum.Right);
+            }
+            return x;
+        }
+
+        // Names down the side, an empty frame and a legend, as Crystal prints it.
+        private void Gantt()
+        {
+            var font = chart.CategoryLabelFont;
+            double letters = Size(font, 7), big = letters * 1.088;
+            while (letters > 3 && letters * 1.15 * rows.Count > height * 0.77) letters -= 0.1;
+            var frame = chart.PlotFrame ?? (0.1, 0.134, 0.84, 0.907);
+            string side = chart.CategoryFields.FirstOrDefault() ?? "", under = chart.Title.Split('/')[0].Trim();
+            double t = top + frame.Top * height, b = top + frame.Bottom * height, widest = rows.Select(x => Measure(x.Label, font, letters, false)).DefaultIfEmpty(0).Max();
+            double l = left + 0.0596 * width + Math.Min(widest, 0.35 * width), r = left + frame.Right * width;
+            if (chart.ShowLegend) r = Math.Min(r, Names() - 0.036 * width);
+            var (deep, up) = modern is null ? (0.0217 * width, 0.024 * height) : (0.0, 0.0);
+            if (deep > 0)
+            {
+                Line(l + deep, t - up, r + deep, t - up, 0.5);
+                Line(r + deep, t - up, r + deep, b - up, 0.5);
+                Line(l + deep, b - up, r + deep, b - up, 0.5);
+                Line(l + deep, t - up, l + deep, b - up, 0.5);
+                foreach (var (x, y) in new[] { (l, t), (l, b), (r, b) }) Line(x, y, x + deep, y - up, 0.5);
+            }
+            Line(l, t, l, b, 0.5);
+            Line(l, b, r, b, 0.5);
+            double each = (b - t) / Math.Max(1, rows.Count);
+            for (int i = 0; i < rows.Count; i++) Write(rows[i].Label, l - 0.0092 * width, t + (i + 0.5) * each + letters * 0.35, font, letters, TextAlignEnum.Right);
+            Write(under, (l + r) / 2, b + big * 1.38, font, big, TextAlignEnum.Center, bold: true);
+            Write(side, left + 0.034 * width, (t + b) / 2, font, big, TextAlignEnum.Center, bold: true, upwards: true);
+        }
+
+        // A legend of names only. Gives back its left edge.
+        private double Names()
+        {
+            var area = chart.LegendArea ?? (0.76, 0.4, 0.99, 0.6);
+            var font = chart.LegendFont;
+            double size = Size(font, 7), pad = 0.0181 * width;
+            while (size > 3 && size * (1.21 * rows.Count + 1.2) > height * 0.97) size -= 0.1;
+            double Wide() => pad + 1.49 * size + rows.Select(x => Measure(x.Label, font, size, false)).DefaultIfEmpty(0).Max() + pad + 0.6 * size;
+            while (size > 3 && Wide() > width * 0.4) size -= 0.1;
+            double high = size * (1.21 * rows.Count + 1.2), right = left + area.Right * width, x = right - Wide(), y = Math.Clamp(top + (area.Top + area.Bottom) / 2 * height - high / 2, top, top + height - high);
+            if (known.Look.Boxed && modern is null)
+            {
+                Line(x, y, right, y, 0.25);
+                Line(right, y, right, y + high, 0.25);
+                Line(x, y + high, right, y + high, 0.25);
+                Line(x, y, x, y + high, 0.25);
+            }
+            for (int i = 0; i < rows.Count; i++)
+            {
+                double line = y + size * (1.56 + 1.21 * i);
+                Box(x + pad, line - size * 0.8, size * 0.88, size * 0.88, Palette(i));
+                Write(rows[i].Label, x + pad + 1.49 * size, line, font, size, TextAlignEnum.Left);
             }
             return x;
         }
@@ -355,11 +417,19 @@ internal sealed class ChartDrawing
         }
 
         // The point is where the letters stand: their start, middle or end.
-        private void Write(string text, double x, double baseline, ChartFont font, double size, TextAlignEnum align, bool bold = false, bool italic = false, Color? colour = null)
+        private void Write(string text, double x, double baseline, ChartFont font, double size, TextAlignEnum align, bool bold = false, bool italic = false, Color? colour = null, bool upwards = false)
         {
             const double Wide = 600;
             var style = new StyleInfo { FontSize = (float)size, FontWeight = bold ? FontWeightEnum.Bold : FontWeightEnum.Normal, FontStyle = italic ? FontStyleEnum.Italic : FontStyleEnum.Normal,
                 TextAlign = align, VerticalAlign = VerticalAlignEnum.Top, Color = colour ?? Ink, FontFamily = Family(font) };
+            if (upwards)
+            {
+                // Here the point is the middle of the text.
+                double tall = Measure(text, font, size, bold) + 4;
+                style.WritingMode = WritingModeEnum.tb_lr;
+                Add(new PageText(text) { NoClip = true }, style, x - size * 0.575, baseline - tall / 2, size * 1.15, tall);
+                return;
+            }
             Add(new PageText(text) { NoClip = true }, style, align switch { TextAlignEnum.Right => x - Wide, TextAlignEnum.Center => x - Wide / 2, _ => x }, baseline - size * 0.905, Wide, size * 1.15);
         }
 

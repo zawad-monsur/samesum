@@ -182,4 +182,37 @@ public class LikeCrystalTests
         var need = Assert.Single(TableNeeds.Of(ReportRenderer.OwnTables(report)));
         Assert.Equal(Columns, need.Columns.Select(c => c.Name));
     }
+
+    private static int Pages(byte[] pdf) => DocumentReader.Read("x.pdf", pdf, mayBeEmpty: true).Pages.Count;
+
+    private static async Task<int> PageCount(ReportDefinition report, ReportData data) => Pages((await ReportRenderer.RenderAsync(report, data, ExportFormat.Pdf)).Bytes);
+
+    /// <summary>The page has room for 14400: nine rows of 1500 with nothing else, eight under an empty page header of 2000.</summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(2000, 2)]
+    public async Task An_empty_page_header_takes_its_height(int header, int pages) => Assert.Equal(pages, await PageCount(Report(
+        new Section { Type = SectionType.PageHeader, HeightTwips = header },
+        new Section { Type = SectionType.Details, HeightTwips = 1500, Objects = [Field("Id", 0)] }), Rows([.. Enumerable.Range(1, 9).Select(i => ($"70{i}", "x"))])));
+
+    [Theory]
+    [InlineData(300, 1)]
+    [InlineData(3000, 2)]
+    public async Task An_empty_report_footer_that_does_not_fit_starts_a_page(int footer, int pages) => Assert.Equal(pages, await PageCount(Report(
+        new Section { Type = SectionType.Details, HeightTwips = 1500, Objects = [Field("Id", 0)] },
+        new Section { Type = SectionType.ReportFooter, HeightTwips = footer }), Rows([.. Enumerable.Range(1, 8).Select(i => ($"70{i}", "x"))])));
+
+    [Fact]
+    public async Task A_row_taller_than_the_page_goes_on_over_the_end() => Assert.Equal(4, await PageCount(Report(
+        new Section { Type = SectionType.Details, HeightTwips = 16000, Objects = [Field("Id", 0)] }), Rows(("701", "x"), ("702", "x"))));
+
+    [Fact]
+    public async Task A_report_header_that_leaves_no_room_for_the_page_header_has_a_page_to_itself()
+    {
+        var (printed, _) = await Print(Report(
+            new Section { Type = SectionType.ReportHeader, HeightTwips = 13500, Objects = [Text("Cover", 0)] },
+            new Section { Type = SectionType.PageHeader, HeightTwips = 2000, Objects = [Text("Heading", 0)] },
+            new Section { Type = SectionType.Details, HeightTwips = 300, Objects = [Field("Id", 0)] }), Rows(("701", "x")));
+        Assert.Equal(2, printed.Lines.Single(l => l.Text == "701").Page);
+    }
 }

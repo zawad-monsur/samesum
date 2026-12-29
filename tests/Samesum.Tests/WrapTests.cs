@@ -181,4 +181,66 @@ public class WrapTests
     [InlineData("Orchid 1200 Retail", "Orchid 1 200 Retail")]
     public void Splitting_a_word_never_hides_another_figure(string old, string now) =>
         Assert.Equal(Verdict.Different, Check(["Amber 7 Sons", old], ["Amber 7 Sons", now]));
+
+    private static readonly string[] Codes = ["Item|Remarks", "Bolt|Steel in box of 120", "|pieces only", "Hose|Rubber"];
+
+    /// <summary>A figure in the middle of a sentence goes to the next line with the words around it.</summary>
+    [Fact]
+    public void A_figure_that_wraps_with_its_sentence_is_the_same() => Assert.Equal(Verdict.Same, Check(Codes, ["Item|Remarks", "Bolt|Steel in box of", "|120 pieces only", "Hose|Rubber"]));
+
+    [Theory]
+    [InlineData("121 pieces only")]
+    [InlineData("pieces only")]
+    public void A_changed_or_lost_figure_in_a_sentence_that_wraps_is_found(string rest) => Assert.Equal(Verdict.Different, Check(Codes, ["Item|Remarks", "Bolt|Steel in box of", "|" + rest, "Hose|Rubber"]));
+
+    /// <summary>The same words around two figures: which one is whose cannot be told once they change lines.</summary>
+    [Fact]
+    public void Two_sentences_that_swap_figures_are_found() => Assert.Equal(Verdict.Different, Check(
+        ["Bolt|Steel in box of 120", "|pieces only", "Hose|Steel in box of 450", "|pieces only"],
+        ["Bolt|Steel in box of", "|450 pieces only", "Hose|Steel in box of", "|120 pieces only"]));
+
+    private static Document Pages(params string[][] pages) => new("x.pdf",
+        [.. pages.SelectMany((lines, p) => Page(lines).Lines.Select(l => new Line(p + 1, l.Baseline, l.Height, l.Tokens)))], [.. pages.Select(_ => (600.0, 800.0))], (char)46);
+
+    [Fact]
+    public void Another_number_of_pages_is_said()
+    {
+        string[] first = ["Customer|Amount", "Harbour|100"], second = ["Customer|Amount", "Orchid|250"];
+        var result = Comparer.Compare(Pages(first, second), Pages([.. first, second[1]]));
+        Assert.Equal((2, 1, true), (result.PagesOld, result.PagesNew, result.OtherPageCount));
+        Assert.Contains("The new file has 1 page, the old one 2.", result.Summary);
+        Assert.False(Comparer.Compare(Pages(first, second), Pages(first, second)).OtherPageCount);
+    }
+
+    [Fact]
+    public void A_figure_that_moves_to_another_page_is_found_among_pages_alike()
+    {
+        string[] Slip(string amount) => ["Slip|Amount", "Net pay|" + amount, "Signed|Accounts"];
+        Assert.Equal(Verdict.Same, Comparer.Compare(Pages(Slip("100"), Slip("250"), Slip("390")), Pages(Slip("100"), Slip("250"), Slip("390"))).Verdict);
+        Assert.Equal(Verdict.Different, Comparer.Compare(Pages(Slip("100"), Slip("250"), Slip("390")), Pages(Slip("250"), Slip("100"), Slip("390"))).Verdict);
+    }
+
+    private static Document Stretched(params (double Top, string Text)[] lines) => Placed(lines);
+
+    /// <summary>A cell that breaks at another word in a row that also went to another place: the words are read cell by cell.</summary>
+    [Theory]
+    [InlineData("7|Sales Operation|250", "|Hub", Verdict.Same)]
+    [InlineData("7|Sales Operation|205", "|Hub", Verdict.Different)]
+    [InlineData("7|Sales Hub|250", "|Operation", Verdict.Different)]
+    public void A_cell_that_breaks_at_another_word_is_put_together_again(string row, string rest, Verdict verdict)
+    {
+        var old = Stretched((100, "6|North|100"), (130, "7|Sales|250"), (143, "|Operation Hub"), (170, "8|South|300"), (200, "9|West|400"));
+        var now = Stretched((100, "6|North|100"), (130, "8|South|300"), (160, "9|West|400"), (190, row), (203, rest));
+        Assert.Equal(verdict == Verdict.Same, Comparer.Compare(old, now).Verdict != Verdict.Different);
+    }
+
+    /// <summary>Two records alike but for their number, each with a cell that breaks elsewhere: the numbers changed places.</summary>
+    [Fact]
+    public void Numbers_that_change_places_between_rows_that_wrap_are_seen()
+    {
+        var old = Stretched((100, "1|Sales|250"), (113, "|Operation Hub"), (140, "2|Sales|250"), (153, "|Operation Hub"), (180, "9|West|400"));
+        Document Now(string first, string second) => Stretched((100, first + "|Sales Operation|250"), (113, "|Hub"), (140, second + "|Sales Operation|250"), (153, "|Hub"), (180, "9|West|400"));
+        Assert.Equal(Verdict.Same, Comparer.Compare(old, Now("1", "2")).Verdict);
+        Assert.NotEqual(Verdict.Same, Comparer.Compare(old, Now("2", "1")).Verdict);
+    }
 }

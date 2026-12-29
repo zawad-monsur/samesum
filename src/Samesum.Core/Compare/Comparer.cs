@@ -33,7 +33,13 @@ public sealed record ColumnTotal(string Label, int OldCount, int NewCount, decim
 public enum Verdict { Same, Review, Different, CannotTell }
 
 public sealed record Comparison(Verdict Verdict, string Summary, IReadOnlyList<Difference> Differences, IReadOnlyList<ColumnTotal> Totals,
-    IReadOnlyList<string> Ignored, int NumbersOld, int NumbersNew, int NumbersMatched, int FormatOnly, int LinesOld, int LinesNew);
+    IReadOnlyList<string> Ignored, int NumbersOld, int NumbersNew, int NumbersMatched, int FormatOnly, int LinesOld, int LinesNew)
+{
+    /// <summary>How many pages each file has, 0 for a sheet.</summary>
+    public int PagesOld { get; init; }
+    public int PagesNew { get; init; }
+    public bool OtherPageCount => PagesOld > 0 && PagesNew > 0 && PagesOld != PagesNew;
+}
 
 public sealed record CompareOptions
 {
@@ -55,26 +61,36 @@ public static partial class Comparer
         // paragraphs alike explains a letter but not a form. No way passes a figure that is not there,
         // so the one that leaves least open is the best reading.
         Comparison? best = null;
-        foreach (var (byPlace, rewrap) in new[] { (false, false), (true, false), (false, true), (true, true) })
+        // Pages that say almost the same, one for each record, can be taken for one another. With as many pages on both
+        // sides each is first compared with its own.
+        bool alike = old.Pages.Count > 1 && old.Pages.Count == now.Pages.Count;
+        foreach (var (byPage, byPlace, rewrap) in from byPage in alike ? new[] { true, false } : [false] from rewrap in new[] { false, true } from byPlace in new[] { false, true } select (byPage, byPlace, rewrap))
         {
             // A sheet has rows, not paragraphs.
-            if (rewrap && (old.Pages.Count == 0 || now.Pages.Count == 0)) break;
-            var reading = Compare(old, now, options, byPlace, rewrap);
+            if (rewrap && (old.Pages.Count == 0 || now.Pages.Count == 0)) continue;
+            var reading = Compare(old, now, options, byPage, byPlace, rewrap);
             if (reading.Verdict == Verdict.Same) return reading;
             if (best is null || (reading.Verdict, reading.Differences.Count).CompareTo((best.Verdict, best.Differences.Count)) < 0) best = reading;
         }
         return best!;
     }
 
-    private static Comparison Compare(Document old, Document now, CompareOptions options, bool byPlace, bool rewrap)
+    // A tick box is a sign a few points high, and that says little about how far off its line it may stand.
+    private const double SmallMark = 5;
+
+    private static Comparison Compare(Document old, Document now, CompareOptions options, bool byPage, bool byPlace, bool rewrap)
     {
         var ignored = new List<string>();
         var a = Prepare(old, options, ignored);
         var b = Prepare(now, options, ignored);
-        if (rewrap) b = Rewrap.Paragraphs(a, b);
+        if (rewrap)
+        {
+            (a, b) = Rewrap.Words(a, b);
+            b = Rewrap.Paragraphs(a, b);
+        }
 
         bool paged = old.Pages.Count > 0 && now.Pages.Count > 0;
-        var pairs = Align(a, b);
+        var pairs = byPage ? Enumerable.Range(1, old.Pages.Count).SelectMany(p => Align(a.Where(l => l.Page == p).ToList(), b.Where(l => l.Page == p).ToList())).ToList() : Align(a, b);
         for (int i = 0; i < pairs.Count; i++)
         {
             if (pairs[i] is not ({ } x, { } y) || x.Key == y.Key) continue;
@@ -95,10 +111,16 @@ public static partial class Comparer
         // Totals and counts are taken from every line, whatever is settled by position below.
         List<Line> allOld = [.. a], allNew = [.. b];
         int excusedOld = 0, excusedNew = 0;
+        var regrouped = new List<(Line Old, Line New)>();
         var unequal = new List<(Token? Old, Token? New, Line X, Line Y)>();
         foreach (var (x, y) in pairs)
             if (x is not null && y is not null) CompareLine(x, y);
-        if (byPlace) SettleByPlace();
+        if (byPlace)
+        {
+            // Whole rows first, or a word that wrapped under one is taken for the same word under its neighbour.
+            Regroup(leftOld, leftNew);
+            SettleByPlace();
+        }
         foreach (var (s, t, x, y) in unequal) Report(s, t, x, y);
 
         // A whole line that turns up elsewhere has moved.
@@ -148,7 +170,8 @@ public static partial class Comparer
         int numbersOld = allOld.Sum(Numbers) - excusedOld, numbersNew = allNew.Sum(Numbers) - excusedNew;
         var totals = ColumnTotals.Of(allOld, allNew);
         var (verdict, summary) = Judge(differences, totals, numbersOld, numbersNew, matched, Dates(allOld), Dates(allNew));
-        return new Comparison(verdict, summary, differences, totals, ignored.Distinct().ToList(), numbersOld, numbersNew, matched, formatOnly, allOld.Count, allNew.Count);
+        if (paged && old.Pages.Count != now.Pages.Count) summary += $" The new file has {Count(now.Pages.Count, "page")}, the old one {old.Pages.Count}.";
+        return new Comparison(verdict, summary, differences, totals, ignored.Distinct().ToList(), numbersOld, numbersNew, matched, formatOnly, allOld.Count, allNew.Count) { PagesOld = old.Pages.Count, PagesNew = now.Pages.Count };
 
         // Cells of one record that stand at slightly different heights fall into lines differently
         // when the font changes, so lines get paired that do not belong together. What is left over
@@ -174,7 +197,7 @@ public static partial class Comparer
                     var (other, beside) = same[i];
                     double down = Math.Abs(baseline - beside.Baseline);
                     bool overlaps = token.Left < other.Right && other.Left < token.Right;
-                    if (overlaps && down < Math.Min(line.Height, beside.Height) * 0.6 && down < nearest) (at, nearest) = (i, down);
+                    if (overlaps && down < Math.Max(token.IsFigure ? 0 : SmallMark, Math.Min(line.Height, beside.Height) * 0.6) && down < nearest) (at, nearest) = (i, down);
                 }
                 if (at < 0) continue;
                 settled.Add(token);
@@ -188,9 +211,10 @@ public static partial class Comparer
             foreach (var (token, line) in olds.Where(o => !settled.Contains(o.Token)).ToList())
             {
                 if (Before(token, line, allOld) is not { } before || token.IsFigure && before.IsFigure) continue;
-                double reach = line.Height * (token.IsFigure ? 0.9 : 2.5);
+                double reach = line.Height * 2.5, near = line.Height * (token.IsFigure ? 0.9 : 2.5);
                 var (page, baseline) = Expected(line);
-                int at = words.FindIndex(n => n.Token.Key == token.Key && n.Line.Page == page && Math.Abs(n.Line.Baseline - baseline) < reach && Before(n.Token, n.Line, allNew)?.Key == before.Key);
+                int at = words.FindIndex(n => n.Token.Key == token.Key && n.Line.Page == page && Math.Abs(n.Line.Baseline - baseline) is var off && off < reach && Before(n.Token, n.Line, allNew)?.Key == before.Key
+                    && (off < near || OnlyOne(token, line, before, allOld, line.Page) && OnlyOne(n.Token, n.Line, Before(n.Token, n.Line, allNew)!, allNew, page) && After(token, line, allOld)?.Key == After(n.Token, n.Line, allNew)?.Key));
                 if (at < 0) continue;
                 settled.Add(token);
                 settled.Add(words[at].Token);
@@ -205,6 +229,43 @@ public static partial class Comparer
             (int Page, double Baseline) Expected(Line line) => fixes[line.Page].Any() && fixes[line.Page].MinBy(p => Math.Abs(p.Old.Baseline - line.Baseline)) is var near
                 ? (near.New.Page, line.Baseline + near.New.Baseline - near.Old.Baseline)
                 : (line.Page, line.Baseline);
+            // A figure inside running text, such as “hearing 120 kg box”, may go to the next line with the words around it.
+            // Those have to be words, and to stand around no figure on the page that says anything else: “Fee 100 Tk” above “Fee 200 Tk” could be swapped.
+            static bool OnlyOne(Token t, Line line, Token before, List<Line> all, int page)
+            {
+                if (before.IsFigure || before.Raw.Length < 2 || After(t, line, all) is not { IsFigure: false, Raw.Length: > 1 } after) return false;
+                // And the line has to be full where it breaks. “Foods Ltd” with room for the figure under it is a record of its own.
+                if (Holds(before) is not { } above || Holds(after) is not { } below) return false;
+                double edge = Math.Max(End(line, t), Math.Max(End(above, before), End(below, after)));
+                if (!ReferenceEquals(above, line) && Fits(before, t, edge, line.Height * 0.4) || !ReferenceEquals(below, line) && Fits(t, after, edge, line.Height * 0.4)) return false;
+                return all.Where(l => l.Page == page).SelectMany(l => l.Tokens.Select(o => (Token: o, Line: l)))
+                    .Count(o => o.Token.IsFigure && After(o.Token, o.Line, all)?.Key == after.Key && Before(o.Token, o.Line, all)?.Key == before.Key && o.Token.Key != t.Key) == 0;
+
+                Line? Holds(Token word) => line.Tokens.Any(x => ReferenceEquals(x, word)) ? line : all.FirstOrDefault(l => l.Tokens.Any(x => ReferenceEquals(x, word)));
+            }
+            static bool Fits(Token last, Token next, double edge, double space) => last.Right + space + (next.Right - next.Left) * 1.05 < edge;
+            static double End(Line line, Token from)
+            {
+                double right = from.Right;
+                foreach (var next in line.Tokens.SkipWhile(x => !ReferenceEquals(x, from)).Skip(1)) { if (next.Left - right > line.Height * 0.8) break; right = next.Right; }
+                return right;
+            }
+            // The word after a word: beside it, or the first of the text just below.
+            static Token? After(Token t, Line line, List<Line> all)
+            {
+                double gap = line.Height * 0.8;
+                int i = line.Tokens.ToList().FindIndex(x => ReferenceEquals(x, t));
+                if (i + 1 < line.Tokens.Count && line.Tokens[i + 1].Left - t.Right < gap) return line.Tokens[i + 1];
+                double left = t.Left;
+                for (int k = i - 1; k >= 0 && left - line.Tokens[k].Right < gap; k--) left = line.Tokens[k].Left;
+                foreach (var below in all.Skip(all.FindIndex(l => ReferenceEquals(l, line)) + 1).Take(4).TakeWhile(l => l.Page == line.Page))
+                {
+                    double drop = below.Baseline - line.Baseline;
+                    if (drop > line.Height * 2.2) return null;
+                    if (drop >= line.Height * 0.5 && below.Tokens.FirstOrDefault(x => Math.Abs(x.Left - left) < 2) is { } first) return first;
+                }
+                return null;
+            }
             // The word a word follows: beside it, or at the end of the text just above.
             static Token? Before(Token t, Line line, List<Line> all)
             {
@@ -268,7 +329,7 @@ public static partial class Comparer
                 if (cut.Count == 0 || !onlyCut) return;
                 int at = all.IndexOf(beside);
                 string key = string.Join(' ', cut.Select(t => t.Key));
-                var part = spare.FirstOrDefault(l => l.Key == key && l.Page == beside.Page && Math.Abs(all.IndexOf(l) - at) <= 2);
+                var part = spare.Where(l => l.Key == key && l.Page == beside.Page && Math.Abs(all.IndexOf(l) - at) <= 2).MinBy(l => Math.Abs(l.Baseline - beside.Baseline));
                 if (part is null || paged && !Together([beside, part]) || paged && !InPlace(cut, part.Tokens)) return;
                 spare.Remove(part);
                 matched += Numbers(part);
@@ -295,6 +356,19 @@ public static partial class Comparer
             });
         }
 
+        // It has to stand between the same records as before, or it has moved like any other line.
+        bool Elsewhere(Line x, Line y)
+        {
+            double near = Math.Max(x.Height, y.Height) * 0.9;
+            return pairs.Where(p => p.Item1 is { HasFigures: true, Repeats: false } && p.Item2 is not null && p.Item1.Key == p.Item2.Key).Select(p => (Old: p.Item1!, New: p.Item2!)).Concat(regrouped).Any(p =>
+            {
+                double before = Down(p.Old) - Down(x), after = Down(p.New) - Down(y);
+                return before * after < 0 && Math.Abs(before) > near && Math.Abs(after) > near;
+            });
+            static double Down(Line l) => l.Page * 100_000.0 + l.Baseline;
+        }
+        static List<Token> Figures(List<Line> lines) => [.. lines.SelectMany(l => l.Tokens).Where(t => t.IsFigure)];
+
         // The same words set over a different number of lines: a label now beside its value, say.
         // Only neighbouring leftovers are joined, so a figure cannot be excused by one far away.
         void Regroup(List<Line> olds, List<Line> news)
@@ -316,8 +390,15 @@ public static partial class Comparer
                             if (take == 1 && with == 1 || Sum(news, j, with) != wanted) continue;
                             var p = olds.GetRange(i, take);
                             var q = news.GetRange(j, with);
-                            if (!Adjacent(p, a) || !Adjacent(q, b) || !SameWords(p, q) || paged && !(Together(p) && Together(q))) continue;
+                            if (!Adjacent(p, a) && !AroundCells(p, a) || !Adjacent(q, b) && !AroundCells(q, b) || !SameWords(p, q) && !(paged && SameCells(p, a, q, b)) || paged && !((Together(p) || Wraps(p, a)) && (Together(q) || Wraps(q, b)))) continue;
                             matched += p.Sum(Numbers);
+                            var (first, second) = (p.Find(l => l.HasFigures), q.Find(l => l.HasFigures));
+                            if (paged && first is not null && second is not null)
+                            {
+                                if (Elsewhere(first, second) || !InPlace(Figures(p), Figures(q)))
+                                    differences.Add(new Difference(DifferenceKind.Moved, string.Join(' ', p.Select(l => l.Text)), string.Join(' ', q.Select(l => l.Text)), string.Join(' ', p.Select(l => l.Text)), MarkOf(first), MarkOf(second)));
+                                else regrouped.Add((first, second));
+                            }
                             olds.RemoveRange(i, take);
                             news.RemoveRange(j, with);
                             i--;
@@ -331,6 +412,50 @@ public static partial class Comparer
     // Cells of one record can fall a hair apart in another font. A figure a whole row away is another record's.
     private static bool Together(List<Line> lines) => !lines.Any(l => l.HasFigures)
         || lines.Zip(lines.Skip(1)).All(p => p.First.Page == p.Second.Page && Math.Abs(p.First.Baseline - p.Second.Baseline) <= Math.Max(p.First.Height, p.Second.Height));
+
+    // Words that wrapped under their row carry no figure with them. They have to stand nearer to it than to the row below.
+    private static bool Wraps(List<Line> lines, List<Line> all)
+    {
+        if (lines.Skip(1).Any(l => l.HasFigures) || lines.Any(l => l.Page != lines[0].Page)) return false;
+        if (lines.Count == 1) return true;
+        double most = lines.Zip(lines.Skip(1)).Max(p => p.Second.Baseline - p.First.Baseline);
+        if (most > lines.Max(l => l.Height) * 2.2) return false;
+        int next = all.FindIndex(l => ReferenceEquals(l, lines[^1])) + 1;
+        return next >= all.Count || all[next].Page != lines[0].Page || all[next].Baseline - lines[^1].Baseline > most * 1.2;
+    }
+
+    // Cells of the row that stand a hair lower are read as a line between it and its wrapped words.
+    private static bool AroundCells(List<Line> lines, List<Line> all)
+    {
+        var at = lines.Select(l => all.FindIndex(o => ReferenceEquals(o, l))).ToList();
+        return at[0] >= 0 && at.Zip(at.Skip(1)).All(p => p.First < p.Second) && at[^1] - at[0] <= lines.Count + 1 && Wraps(lines, all);
+    }
+
+    /// <summary>A row whose cells break at other words on each side. Each cell put together again has to read the same, in the same order.</summary>
+    private static bool SameCells(List<Line> p, List<Line> a, List<Line> q, List<Line> b)
+    {
+        return Wraps(p, a) && Wraps(q, b) && Whole(p) is { } x && Whole(q) is { } y && x.SequenceEqual(y);
+
+        static List<string>? Whole(List<Line> lines)
+        {
+            var cells = new List<(double Left, double Right, List<string> Words)>();
+            foreach (var t in lines[0].Tokens)
+                if (cells.Count > 0 && t.Left - cells[^1].Right < lines[0].Height * 0.8) { cells[^1].Words.Add(t.Key); cells[^1] = cells[^1] with { Right = t.Right }; }
+                else cells.Add((t.Left, t.Right, [t.Key]));
+            foreach (var line in lines.Skip(1))
+            {
+                int cell = -1;
+                for (int i = 0; i < line.Tokens.Count; i++)
+                {
+                    var t = line.Tokens[i];
+                    if (i == 0 || t.Left - line.Tokens[i - 1].Right >= line.Height * 0.8) cell = cells.FindIndex(c => t.Left < c.Right && c.Left < t.Right);
+                    if (cell < 0) return null;
+                    cells[cell].Words.Add(t.Key);
+                }
+            }
+            return [.. cells.SelectMany(c => c.Words)];
+        }
+    }
 
     // And one that stands in another column is another figure, though it may have the same value.
     private static bool InPlace(IReadOnlyList<Token> x, IReadOnlyList<Token> y) => x.Zip(y).All(p => p.First.Left < p.Second.Right && p.Second.Left < p.First.Right);
@@ -385,8 +510,9 @@ public static partial class Comparer
         return (Verdict.Same, $"All {all} and all wording match.");
 
         static bool HasDigit(string s) => s.Any(char.IsDigit);
-        static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
     }
+
+    private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
     /// <summary>
     /// Takes out page numbers, and marks the lines that may be a header or footer repeated on each
@@ -620,7 +746,8 @@ public static partial class Comparer
         // Two lines of figures alone, of the same length, are the same line with new values.
         return score < 0.5 && x.Tokens.Count == y.Tokens.Count && x.Tokens.Zip(y.Tokens).All(p => p.First.Kind == TokenKind.Number && p.Second.Kind == TokenKind.Number) ? 0.5 : score;
 
-        static double Weight(Token t) => t.Kind == TokenKind.Text ? 2 : 1;
+        // A tick box or a dash says nothing about whose line it is.
+        static double Weight(Token t) => t.Kind != TokenKind.Text ? 1 : t.Raw.Length == 1 && !char.IsLetterOrDigit(t.Raw[0]) ? 0.5 : 2;
     }
 
     /// <summary>Pairs a line's words in order; unequal ones between equal ones are paired by kind.</summary>

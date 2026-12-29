@@ -99,12 +99,27 @@ public class ChartTests
         Assert.DoesNotContain(ReportModel.Cautions(report), c => c.Contains("“Fair”"));
     }
 
+    [Theory]
+    [InlineData(8)]
+    [InlineData(11)]
+    public void A_kind_that_cannot_be_drawn_is_named(int kind)
+    {
+        var chart = Chart(ChartKind.Column);
+        SkippedCharts.Remember(chart, new ChartLook(null, null, "", kind));
+        Assert.Contains(ReportModel.Cautions(Report(chart)), c => c.Contains("cannot be drawn"));
+    }
+
+    /// <summary>Crystal draws a Gantt chart that has no dates without bars: names, axis titles and a legend.</summary>
     [Fact]
-    public void A_kind_that_cannot_be_drawn_is_named()
+    public async Task A_Gantt_chart_without_dates_prints_its_names_and_no_bars()
     {
         var chart = Chart(ChartKind.Column);
         SkippedCharts.Remember(chart, new ChartLook(null, null, "", 13));
-        Assert.Contains(ReportModel.Cautions(Report(chart)), c => c.Contains("Gantt"));
+        Assert.Contains(ReportModel.Cautions(Report(chart)), c => c.Contains("no bars"));
+        var words = (await Print(Report(chart), Rows(("Price", 5, 0, 0), ("Taste", 15, 0, 0)))).Lines.SelectMany(l => l.Text.Split(' ')).ToList();
+        Assert.Equal(2, words.Count(w => w == "Price"));
+        Assert.Equal(2, words.Count(w => w == "Taste"));
+        Assert.DoesNotContain(words, w => w is "5" or "15");
     }
 
     private static ChartObject Doughnut() => Chart(ChartKind.Doughnut, ChartDataPoints.LabelAndValue);

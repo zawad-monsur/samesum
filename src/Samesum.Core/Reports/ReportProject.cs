@@ -104,6 +104,9 @@ public sealed class ReportProject
         byte[] oldBytes = old?.Bytes ?? (await RenderAsync(new Design(), ExportFormat.Pdf, cancel)).Bytes;
         var a = DocumentReader.Read(old?.Name ?? "original.pdf", oldBytes, mayBeEmpty: old is null);
         var b = DocumentReader.Read("new.pdf", now.Bytes, mayBeEmpty: true);
-        return (now, oldBytes, Comparer.Compare(a, b, options));
+        var result = Comparer.Compare(a, b, options);
+        // A new design may need more or fewer pages. The old design on another number of pages is something to look at.
+        if (old is not null && design.Style == Style.Same && result is { Verdict: Verdict.Same, OtherPageCount: true }) result = result with { Verdict = Verdict.Review };
+        return (now, oldBytes, result);
     }
 }

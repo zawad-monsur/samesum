@@ -57,6 +57,8 @@ public static partial class Beautifier
 
         int page = Printable(report), n = columns.Count;
         var headings = FindHeadings(report);
+        if (headings.Any(h => h.Others.Count > 0)) return stay + "its headings have more than one level.";
+        bool ruled = Ruled(report);
         var headingOf = new Dictionary<ReportObject, int>(ReferenceEqualityComparer.Instance);
         foreach (var o in headings.SelectMany(h => h.Objects))
             headingOf[o] = columns.IndexOf(columns.MaxBy(c => Overlap(o, c))!);
@@ -96,7 +98,8 @@ public static partial class Beautifier
         {
             bool number = columns[i] is FieldObject f && ReportModel.IsNumeric(report, f);
             var align = columns[i].Format.HAlign == HorizontalAlignment.Default ? number ? HorizontalAlignment.Right : HorizontalAlignment.Left : columns[i].Format.HAlign;
-            moved.Add((o, o.Bounds with { Left = lefts[i], Width = widths[i] }, align));
+            // In a ruled cell a centred heading stays centred.
+            moved.Add((o, o.Bounds with { Left = lefts[i], Width = widths[i] }, ruled && o.Format.HAlign == HorizontalAlignment.Center ? null : align));
         }
         foreach (var o in details.Objects.OfType<ShapeObject>()) moved.Add((o, Between(o), null));
         foreach (var h in headings)

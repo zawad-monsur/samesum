@@ -40,6 +40,11 @@ public sealed record Theme(string Accent)
         return $"#{M(x.R, y.R):X2}{M(x.G, y.G):X2}{M(x.B, y.B):X2}";
     }
 
+    internal static bool IsDark(string color) => Luminance(color) < 0.4;
+
+    /// <summary>Ink that can be read on a ground.</summary>
+    internal static string On(string ground) => IsDark(ground) ? "#FFFFFF" : "#1E2624";
+
     private static double Luminance(string c)
     {
         static double L(int v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
@@ -94,15 +99,19 @@ public static partial class Beautifier
         var headings = FindHeadings(report);
         var framed = isSubreport ? null : FramedTitle(report);
         var title = isSubreport ? null : framed?.Title ?? FindTitle(report, headings);
+        var centred = FindCentred(report, headings, isSubreport ? null : Printable(report)).Where(c => c.Object != framed?.Title).ToList();
 
         var sections = new List<Section>();
         var replaced = new Dictionary<Section, Section>(ReferenceEqualityComparer.Instance);
         foreach (var section in report.Sections)
         {
             var row = headings.FirstOrDefault(h => h.Section == section);
-            foreach (var o in section.Objects) RestyleObject(report, section, o, theme, look, row?.Objects.Contains(o) == true, o == title, isSubreport);
+            var sizes = section.Objects.OfType<TextObject>().Select(t => (Text: t, t.Format.FontSize)).ToList();
+            foreach (var o in section.Objects) RestyleObject(report, section, o, theme, look, row?.Holds(o) == true, o == title, isSubreport);
+            LevelSizes(section, t => sizes.First(s => ReferenceEquals(s.Text, t)).FontSize);
+            Centre(centred.Where(c => section.Objects.Contains(c.Object)).ToList());
 
-            if (framed is { } f && f.Section == section) Unframe(section, f.Frame, f.Title);
+            if (framed is { } f && f.Section == section) Unframe(section, f.Frame, f.Title, Printable(report));
             var styled = section.Type switch
             {
                 _ when row is not null => HeadingRow(report, section, row, columns, theme, isSubreport ? null : Printable(report)),
@@ -124,7 +133,12 @@ public static partial class Beautifier
         return report.WithSections(sections);
     }
 
-    private sealed record Row(Section Section, List<ReportObject> Objects);
+    /// <param name="Frame">The box around the headings, if there is one.</param>
+    /// <param name="Others">Words in that box that are in no single row over the columns, as in a heading of two levels.</param>
+    private sealed record Row(Section Section, List<ReportObject> Objects, BoxObject? Frame, List<ReportObject> Others)
+    {
+        public bool Holds(ReportObject o) => Objects.Contains(o) || Others.Contains(o);
+    }
 
     /// <summary>The rows of column headings: rows above the details whose objects stand over their columns.</summary>
     private static List<Row> FindHeadings(ReportDefinition report)
@@ -138,13 +152,37 @@ public static partial class Beautifier
             var words = section.Objects.Where(o => o is TextObject || o is FieldObject f && !ReportModel.IsNumeric(report, f)).ToList();
             var best = words.GroupBy(o => (int)Math.Round(o.Bounds.Top / 80.0))
                 .Select(g => g.ToList())
-                .Where(g => tables.Any(columns => Heads(g, columns)))
-                .MaxBy(g => g[0].Bounds.Top);
+                .Select(g => words.Where(o => Math.Abs(o.Bounds.Top - g[0].Bounds.Top) <= 40).ToList() is var level && tables.Any(columns => Heads(level, columns)) ? level : g)
+                .Where(g => tables.Any(columns => Heads(g, columns)) && !Labels(g))
+                .MaxBy(g => g[0].Bounds.Top) ?? Framed(section, words);
             // Anything printed under it means it is not a heading but a line of the letterhead.
             if (best is not null && !words.Any(o => o.Bounds.Top > best.Max(b => b.Bounds.Top + b.Bounds.Height)))
-                rows.Add(new Row(section, best));
+            {
+                int top = best.Min(o => o.Bounds.Top), bottom = best.Max(o => o.Bounds.Top + o.Bounds.Height);
+                var frame = section.Objects.OfType<BoxObject>().Where(b => b.EndSection is null && b.Bounds.Top <= top + 40 && b.Bounds.Top + b.Bounds.Height >= bottom - 40 && b.Bounds.Height <= 1400
+                    && best.All(o => Middle(o) > b.Bounds.Left && Middle(o) < b.Bounds.Left + b.Bounds.Width)).MinBy(b => b.Bounds.Height);
+                var others = frame is null ? [] : section.Objects.Where(o => o is TextObject or FieldObject && o.SuppressOverride != true && !best.Contains(o)
+                    && o.Bounds.Top + o.Bounds.Height / 2 > frame.Bounds.Top && o.Bounds.Top + o.Bounds.Height / 2 < frame.Bounds.Top + frame.Bounds.Height
+                    && Middle(o) > frame.Bounds.Left && Middle(o) < frame.Bounds.Left + frame.Bounds.Width).ToList();
+                rows.Add(new Row(section, best, frame, others));
+            }
         }
         return rows;
+
+        // Levels that each cover half of the columns: in one box, the lowest words over every column are its headings.
+        List<ReportObject>? Framed(Section section, List<ReportObject> words)
+        {
+            foreach (var box in section.Objects.OfType<BoxObject>().Where(b => b.EndSection is null && b.Bounds.Height is > 400 and <= 1400))
+            {
+                var inside = words.Where(o => o.Bounds.Top >= box.Bounds.Top - 40 && o.Bounds.Top + o.Bounds.Height <= box.Bounds.Top + box.Bounds.Height + 40 && Overlap(o, box) >= o.Bounds.Width - 60).ToList();
+                foreach (var columns in tables)
+                    if (columns.Select(c => inside.Where(o => Overlap(o, c) > 0).MaxBy(o => o.Bounds.Top)).OfType<ReportObject>().Distinct().ToList() is { Count: > 1 } lowest && Heads(lowest, columns) && !Labels(inside)) return lowest;
+            }
+            return null;
+        }
+        static int Middle(ReportObject o) => o.Bounds.Left + o.Bounds.Width / 2;
+        // “Division:” and “Section:” name what stands beside them, not what stands below.
+        static bool Labels(List<ReportObject> row) => row.OfType<TextObject>().Count(t => t.Text.TrimEnd().EndsWith(':')) is > 0 and var n && n * 4 >= row.Count;
     }
 
     // Each heading over a column of its own, and most columns with a heading.
@@ -160,7 +198,7 @@ public static partial class Beautifier
     private static ReportObject? FindTitle(ReportDefinition report, List<Row> headings) =>
         report.Sections.Where(s => s.Type is SectionType.ReportHeader or SectionType.PageHeader)
             .SelectMany(s => s.Objects)
-            .Where(o => o is TextObject or FieldObject && !headings.Any(h => h.Objects.Contains(o)) && o.Format.FontSize >= 12)
+            .Where(o => o is TextObject or FieldObject && !headings.Any(h => h.Holds(o)) && o.Format.FontSize >= 12)
             .MaxBy(o => o.Format.FontSize);
 
     private static void RestyleObject(ReportDefinition report, Section section, ReportObject o, Theme theme, Arrangement look, bool heading, bool title, bool inSubreport)
@@ -194,9 +232,14 @@ public static partial class Beautifier
         bool bold = o.Format.Bold || narrow && (heading || title || total || section.Type == SectionType.GroupHeader);
         // A subreport's headings sit inside another table, so they are quieter than its own.
         string headingInk = inSubreport ? theme.AccentText : theme.OnAccent;
+        // A white or grey ground would cover the band or stripe behind it. A dark bar takes the design's colour, a grey one its tint.
+        string? ground = o.Format.BackColor is not { } back || IsWhite(back) || heading ? null : !IsNeutral(back) ? back : Theme.IsDark(back) ? theme.Accent : theme.Band;
         string? ink = IsNeutral(o.Format.ForeColor)
             ? heading ? headingInk : title || section.Type == SectionType.GroupHeader ? theme.AccentText : theme.Ink
             : heading ? headingInk : o.Format.ForeColor;
+        // White letters without a ground of their own stand on something painted behind them.
+        string? behind = ground ?? (o.Format.ForeColor is { } light && IsWhite(light) && !heading ? Painted(section, o, theme) : null);
+        if (behind is not null && IsNeutral(o.Format.ForeColor)) ink = Theme.On(behind);
 
         o.Format = o.Format with
         {
@@ -207,15 +250,18 @@ public static partial class Beautifier
             BorderBottom = heading ? (byte)0 : o.Format.BorderBottom,
             BorderTop = heading ? (byte)0 : o.Format.BorderTop,
             BorderColor = IsNeutral(o.Format.BorderColor) ? theme.Rule : o.Format.BorderColor,
-            // A white or grey ground would cover the band or stripe behind it.
-            BackColor = o.Format.BackColor is { } back && (IsWhite(back) || heading) ? null : o.Format.BackColor,
+            BackColor = ground,
             MainRun = o.Format.MainRun is { } run ? Restyled(run) : null,
         };
         if (o is TextObject text)
         {
             var runs = text.Runs;
             text.Runs = runs.Select(Restyled).ToList();
+            if (!Fits(text) && section.Type is SectionType.PageHeader or SectionType.ReportHeader or SectionType.GroupHeader && text.Format.HAlign == HorizontalAlignment.Center) MakeRoom(section, text, 240);
+            // One line of the new face needs a hair more than the author's did.
+            else if (!Fits(text) && text.Bounds.Height < 300) MakeRoom(section, text, 40);
             if (!Fits(text)) FitOrKeep(text, was, runs, ink);
+            else if (text.Format.HAlign == HorizontalAlignment.Center && text.Bounds.Height < 900) KeepMiddle(text, was);
         }
 
         TextRun Restyled(TextRun r) => r with { FontName = Face(r.FontName), Bold = r.Bold || bold && !o.Format.IsTextObject, Underline = !heading && r.Underline };
@@ -232,12 +278,70 @@ public static partial class Beautifier
         bool sideways = text.Format.TextRotation is 90 or 270;
         double width = (sideways ? text.Bounds.Height : text.Bounds.Width) / 20.0 - 5, height = (sideways ? text.Bounds.Width : text.Bounds.Height) / 20.0;
         double size = text.Runs.Select(r => r.FontSize).Append(text.Format.FontSize).Max() ?? 10;
+        // A field in the text has no length yet. The face is narrower, so its value takes no more lines than it did.
+        if (FieldInText().IsMatch(text.Text)) return size * 1.23 <= height + 1;
         using var face = Typefaces.Find(Installed, text.Format.Bold);
         using var font = new SKFont(face, (float)size);
         var (lines, breaksWord) = Wrapped(text.Text, font, width);
         if (breaksWord) return false;
         // What the engine asks for several lines of this face, padding included, found by trying it.
         return lines == 1 ? size * 1.23 <= height + 1 : size * (1.18 * lines + 0.77) <= height;
+    }
+
+    /// <summary>The colour of the bar or box a text stands on, as Beautified paints it.</summary>
+    private static string? Painted(Section section, ReportObject o, Theme theme)
+    {
+        int x = o.Bounds.Left + o.Bounds.Width / 2, y = o.Bounds.Top + o.Bounds.Height / 2;
+        string? fill = section.Objects.TakeWhile(b => b != o).Concat(section.Objects.SkipWhile(b => b != o).Skip(1)).LastOrDefault(b => b.Format.BackColor is { } c && !IsWhite(c) && b.Bounds.Left <= x && b.Bounds.Top <= y
+            && b.Bounds.Left + b.Bounds.Width >= x && b.Bounds.Top + b.Bounds.Height >= y)?.Format.BackColor;
+        return fill is null || !IsNeutral(fill) ? fill : Theme.IsDark(fill) ? theme.Accent : theme.Band;
+    }
+
+    /// <summary>Lets a heading of several lines use the empty room under it, before its letters are made smaller.</summary>
+    private static void MakeRoom(Section section, TextObject text, int most)
+    {
+        var at = text.Bounds;
+        int next = section.Objects.Where(o => o != text && o is not BoxObject && o.SuppressOverride != true && Overlap(o, text) > 0 && o.Bounds.Top >= at.Top + at.Height - 20).Select(o => o.Bounds.Top)
+            .Concat(section.Objects.OfType<BoxObject>().Where(b => b.EndSection is null && b.Bounds.Top + b.Bounds.Height > at.Top + at.Height - 20).Select(b => b.Bounds.Top + b.Bounds.Height))
+            .Append(section.HeightTwips).Min();
+        for (int more = 20; more <= most && at.Top + at.Height + more <= next - 10; more += 20)
+        {
+            text.Bounds = at with { Height = at.Height + more };
+            if (Fits(text)) return;
+        }
+        if (most < 100) text.Bounds = at;
+    }
+
+    /// <summary>A heading that took two lines and now takes one moves down half a line, so that it stays in the middle of its cell.</summary>
+    private static void KeepMiddle(TextObject text, ObjectFormat was)
+    {
+        if (text.Text.Trim().Length == 0 || text.Format.TextRotation != 0) return;
+        // A box with room for one line only never showed two.
+        if (text.Bounds.Height < (was.FontSize ?? 10) * 1.15 * 20 * 1.8) return;
+        int less = Lines(was) - Lines(text.Format), down = (int)(less * (text.Format.FontSize ?? 10) * 1.15 * 20 / 2);
+        if (less > 0 && down < text.Bounds.Height / 2) text.Bounds = text.Bounds with { Top = text.Bounds.Top + down, Height = text.Bounds.Height - down };
+
+        int Lines(ObjectFormat format)
+        {
+            using var face = Typefaces.Find(format.FontName == NarrowFace ? Installed : format.FontName, format.Bold);
+            using var font = new SKFont(face, (float)(format.FontSize ?? 10));
+            return Wrapped(text.Text, font, text.Bounds.Width / 20.0 - 2).Lines;
+        }
+    }
+
+    /// <summary>Bold headings side by side that had one size keep one, though not every one of them had to get smaller.</summary>
+    private static void LevelSizes(Section section, Func<TextObject, double?> before)
+    {
+        var words = section.Objects.OfType<TextObject>().Where(t => t.Format is { Bold: true, TextRotation: 0, FontSize: not null } && t.Format.FontName == NarrowFace && t.Runs.Count == 0 && t.Text.Trim().Length > 0).ToList();
+        foreach (var text in words)
+        {
+            double least = words.Where(o => before(o) == before(text) && o.Format.HAlign == text.Format.HAlign
+                && Math.Min(o.Bounds.Top + o.Bounds.Height, text.Bounds.Top + text.Bounds.Height) - Math.Max(o.Bounds.Top, text.Bounds.Top) > Math.Min(o.Bounds.Height, text.Bounds.Height) / 2).Min(o => o.Format.FontSize!.Value);
+            if (least >= text.Format.FontSize) continue;
+            var was = text.Format;
+            text.Format = was with { FontSize = least };
+            if (was.HAlign == HorizontalAlignment.Center && text.Bounds.Height < 900) KeepMiddle(text, was);
+        }
     }
 
     private static void FitOrKeep(TextObject text, ObjectFormat was, IReadOnlyList<TextRun> runs, string? ink)
@@ -271,8 +375,10 @@ public static partial class Beautifier
         return null;
     }
 
-    private static void Unframe(Section section, BoxObject? frame, TextObject title)
+    private static void Unframe(Section section, BoxObject? frame, TextObject title, int page)
     {
+        var stood = frame?.Bounds ?? title.Bounds;
+        bool middle = Math.Abs(stood.Left + stood.Width / 2 - page / 2) <= page * 0.025;
         if (frame is not null) section.Objects.Remove(frame);
         title.Format = title.Format with { BorderLeft = 0, BorderRight = 0, BorderTop = 0, BorderBottom = 0 };
         // The room the frame took is the title's.
@@ -281,7 +387,7 @@ public static partial class Beautifier
         foreach (double size in new[] { 15.0, 14, 13, 12, 11 })
         {
             if (size <= format.FontSize) break;
-            title.Format = format with { FontSize = size, HAlign = HorizontalAlignment.Left };
+            title.Format = format with { FontSize = size, HAlign = middle ? HorizontalAlignment.Center : HorizontalAlignment.Left };
             if (title.Runs.Count == 0 && Fits(title) && OneLine(title)) return;
         }
         (title.Bounds, title.Format) = (bounds, format);
@@ -304,7 +410,11 @@ public static partial class Beautifier
         if (uprights.Count < 4 || section.Objects.Count(o => o is TextObject) < 4) return null;
         int left = uprights.Min(l => l.Bounds.Left), right = uprights.Max(l => l.Bounds.Left);
         int top = uprights.Min(l => l.Bounds.Top), bottom = Math.Min(section.HeightTwips, uprights.Max(l => l.Bounds.Top + l.Bounds.Height));
-        if (section.Objects.OfType<BoxObject>().Any(b => b.Format.BackColor is not null) || bottom - top < 150) return null;
+        // Lines this long rule a form into cells, not the headings of a table.
+        if (section.Objects.OfType<BoxObject>().Any(b => b.Format.BackColor is not null) || bottom - top is < 150 or > 1600 || uprights.Select(l => l.Bounds.Left).Distinct().Count() < 4) return null;
+        if (section.Objects.OfType<BoxObject>().Where(b => b.EndSection is null && b.Bounds.Left <= left + 30 && b.Bounds.Left + b.Bounds.Width >= right - 30 && b.Bounds.Top <= top + 60
+            && b.Bounds.Top + b.Bounds.Height >= bottom - 60 && b.Bounds.Height <= 1600).MinBy(b => b.Bounds.Height) is { } around)
+            (left, right, top, bottom) = (around.Bounds.Left, around.Bounds.Left + around.Bounds.Width, around.Bounds.Top, Math.Min(section.HeightTwips, around.Bounds.Top + around.Bounds.Height));
         foreach (var o in section.Objects.Where(o => o is TextObject && o.Bounds.Top >= top - 20 && o.Bounds.Top < bottom && IsNeutral(o.Format.ForeColor) || o.Format.ForeColor == theme.Ink && o is TextObject))
             if (o.Bounds.Top >= top - 20) o.Format = o.Format with { ForeColor = theme.AccentText };
         return section.With([new BoxObject
@@ -321,7 +431,7 @@ public static partial class Beautifier
         {
             var under = columns.Where(c => Overlap(o, c) > 0).MaxBy(c => Overlap(o, c))!;
             bool number = ReportModel.IsNumeric(report, under);
-            if (!number || under.Format.HAlign is not (HorizontalAlignment.Right or HorizontalAlignment.Default) || o.Format.HAlign == HorizontalAlignment.Right) continue;
+            if (!number || row.Others.Count > 0 || o.Format.HAlign == HorizontalAlignment.Center && Ruled(report) || under.Format.HAlign is not (HorizontalAlignment.Right or HorizontalAlignment.Default) || o.Format.HAlign == HorizontalAlignment.Right) continue;
             int right = under.Bounds.Left + under.Bounds.Width, left = right - o.Bounds.Width;
             bool clear = row.Objects.All(x => x == o || x.Bounds.Left >= right + 60 || x.Bounds.Left + x.Bounds.Width <= left - 60
                 // A neighbour on the left it already touches is no nearer if the heading does not move that way.
@@ -344,7 +454,7 @@ public static partial class Beautifier
 
         string fill = printable is null ? theme.Band : theme.Accent;
         var objects = section.Objects.ToList();
-        var ground = objects.OfType<BoxObject>().FirstOrDefault(b => b.EndSection is null && b.Bounds.Top <= top + 40
+        var ground = row.Frame ?? objects.OfType<BoxObject>().FirstOrDefault(b => b.EndSection is null && b.Bounds.Top <= top + 40
             && b.Bounds.Top + b.Bounds.Height >= bottom - 40 && b.Bounds.Height < 3 * (bottom - top));
         if (ground is not null)
         {
@@ -368,6 +478,10 @@ public static partial class Beautifier
         });
         return section.With(objects, Math.Max(section.HeightTwips + shift, bottom + shift + pad));
     }
+
+    /// <summary>Whether upright lines rule the table into columns, so that a heading stands in a cell of its own.</summary>
+    private static bool Ruled(ReportDefinition report) => report.Sections.Where(s => s.Type is SectionType.Details or SectionType.PageHeader or SectionType.ReportHeader)
+        .Any(s => s.Objects.OfType<LineObject>().Count(l => l.Bounds.Width < 30 && l.Bounds.Height > 100) >= (s.Type == SectionType.Details ? 1 : 2));
 
     /// <summary>
     /// Text boxes are often drawn narrower than the ruled cell they stand in, and then wrap for no
@@ -409,11 +523,13 @@ public static partial class Beautifier
     /// </summary>
     private static Section RoomForText(ReportDefinition report, Section section, IReadOnlyDictionary<string, DataTable>? rows)
     {
-        if (rows is null || !section.Objects.Any(o => o is ShapeObject { EndSection: null })) return section;
+        var growing = section.Objects.OfType<FieldObject>().Where(f => f.Format.CanGrow).ToList();
+        // A line over the words is not in their way, however many lines they take.
+        if (rows is null || growing.Count == 0 || !section.Objects.Any(o => o is ShapeObject { EndSection: null } && o.Bounds.Top + o.Bounds.Height > growing.Min(f => f.Bounds.Top))) return section;
         int missing = 0;
-        foreach (var field in section.Objects.OfType<FieldObject>())
+        foreach (var field in growing)
         {
-            if (!field.Format.CanGrow || field.Format.TextRotation != 0
+            if (field.Format.TextRotation != 0
                 || !rows.TryGetValue(field.TableName, out var table) || !table.Columns.Contains(field.FieldName) || table.Columns[field.FieldName]!.DataType != typeof(string)) continue;
             double size = field.Format.FontSize ?? 10;
             using var face = Typefaces.Find(field.Format.FontName == NarrowFace ? Installed : field.Format.FontName, field.Format.Bold);
@@ -457,7 +573,8 @@ public static partial class Beautifier
     private static Section DetailRow(Section section, Theme theme, Arrangement look, int page)
     {
         FillCells(section);
-        if (!IsSingleLine(section)) return section;
+        if (!IsSingleLine(section))
+            return section.BackColorFormula is { } painted && StripeFormula().IsMatch(painted) ? section.With(backColorFormula: Grey().Replace(painted, Theme.CrystalColor(theme.Stripe))) : section;
         double lines = look.Rows == RowSpacing.Compact ? 1.15 : 1.45;
         bool own = !string.IsNullOrWhiteSpace(section.BackColorFormula);
         // The author's own stripe keeps its rule and changes only its grey. Any other colour
@@ -513,6 +630,9 @@ public static partial class Beautifier
         !Theme.IsColor(c) || (c![1..3].Equals(c[3..5], StringComparison.OrdinalIgnoreCase) && c[3..5].Equals(c[5..7], StringComparison.OrdinalIgnoreCase));
 
     private static bool IsWhite(string c) => c.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"\{[^{}]+\}")]
+    private static partial Regex FieldInText();
 
     [GeneratedRegex(@"\bmod\s*\(?\s*2\b|\bremainder\s*\([^,]+,\s*2\s*\)", RegexOptions.IgnoreCase)]
     private static partial Regex StripeFormula();
