@@ -160,7 +160,7 @@ function CheckForm({ run, two, newName, stale }: { run: (old: File, now: File | 
       <form className="check-form no-print" onSubmit={submit}>
         <label>Old output<input type="file" accept={types} onChange={(e) => setOld(e.target.files?.[0])} /></label>
         {two && <label>New output<input type="file" accept={types} onChange={(e) => setNow(e.target.files?.[0])} /></label>}
-        <label className="check"><input type="checkbox" checked={clock} onChange={(e) => setClock(e.target.checked)} />Leave out the time and today’s date</label>
+        <label className="check"><input type="checkbox" checked={clock} onChange={(e) => setClock(e.target.checked)} />Leave out the time of printing</label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{busy && <i className="spin" />}Compare</button>
       </form>

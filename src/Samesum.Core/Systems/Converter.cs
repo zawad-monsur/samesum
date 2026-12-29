@@ -21,11 +21,15 @@ public static class Converter
             var check = await project.CheckAsync(design, null, new CompareOptions { IgnoreClock = true }, cancel);
             var found = check.Result;
             var notes = new List<string>();
+            var cautions = ReportModel.Cautions(project.Original());
             // With the design unchanged there is nothing to compare, only the question of whether anything printed.
-            if (found.Verdict == Verdict.CannotTell || found.NumbersNew == 0) notes.Add(found.NumbersNew == 0 ? "No figures printed with the made-up data, so check it with real rows." : found.Summary);
+            if (found.Verdict == Verdict.CannotTell)
+            {
+                if (!cautions.Contains(ReportModel.Empty)) notes.Add(found.NumbersNew == 0 ? "No figures printed with the made-up data, so check it with real rows." : found.Summary);
+            }
             else if (found.Verdict == Verdict.Different || found.Verdict == Verdict.Review && Comparer.LostWords(found.Differences).Count > 0) notes.Add(found.Summary);
-            notes.AddRange(ReportModel.Cautions(project.Original()));
-            notes.AddRange(check.New.Warnings.Where(w => w.StartsWith("Every table")));
+            notes.AddRange(cautions);
+            notes.AddRange(check.New.Warnings.Where(w => w.StartsWith("Every table") || w.StartsWith("Formula “") || w.StartsWith("A rule that hides")));
             byte[] rdl = ReportRenderer.ToRdlZip(project.Build(design).Report, Path.GetFileName(name));
             byte[] microsoft = ReportRenderer.ToRdlZip(project.Build(design).Report, Path.GetFileName(name), microsoft: true);
             return (new ConvertedReport(name, notes.Count == 0 ? Outcome.Converted : Outcome.Check, $"{found.NumbersMatched} of {found.NumbersOld}", notes), rdl, microsoft, check.New.Bytes);

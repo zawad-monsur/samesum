@@ -12,10 +12,14 @@ public sealed record NeededColumn(string Name, string Type);
 public sealed record NeededTable(string? Subreport, string Name, IReadOnlyList<NeededColumn> Columns)
 {
     /// <summary>A starting query. A table that was a typed command has no stored text to offer.</summary>
-    public string SuggestedSql =>
-        $"SELECT {string.Join(", ", Columns.Select(c => Quote(c.Name)))}\nFROM {string.Join(".", Name.Split('.').Select(Quote))}";
+    public string SuggestedSql => SqlFor(oracle: false);
 
-    private static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
+    public string SqlFor(bool oracle)
+    {
+        return $"SELECT {string.Join(", ", Columns.Select(c => Quote(c.Name)))}\nFROM {string.Join(".", Name.Split('.').Select(Quote))}";
+
+        string Quote(string name) => oracle ? "\"" + name.Replace("\"", "\"\"") + "\"" : "[" + name.Replace("]", "]]") + "]";
+    }
 }
 
 public static partial class TableNeeds

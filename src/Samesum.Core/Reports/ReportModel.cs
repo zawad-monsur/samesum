@@ -78,15 +78,21 @@ public static partial class ReportModel
         FieldObject f => $"{f.SummaryFunction}({f.TableName}.{f.FieldName})",
         SubreportObject s => $"{s.SubreportName}|{string.Join(",", s.Links.Select(l => l.Key + "=" + l.Value))}",
         CrossTabObject c => $"{string.Join(",", c.RowGroupFields)}|{string.Join(",", c.ColumnGroupFields)}|{string.Join(",", c.Cells)}",
-        ChartObject c => $"{c.Kind}|{string.Join(",", c.CategoryFields)}|{c.SeriesFunction}({c.SeriesField})",
+        ChartObject c => $"{c.Kind}|{string.Join(",", c.CategoryFields)}|{c.SeriesFunction}({c.SeriesField}){SkippedCharts.Columns(c)}",
         _ => o.GetType().Name,
     };
+
+    public const string Empty = "This report is empty: there is nothing on it to print.";
 
     /// <summary>What a person should look at before trusting the conversion.</summary>
     public static IReadOnlyList<string> Cautions(ReportDefinition report)
     {
         var cautions = new List<string>();
+        if (report.Sections.All(s => s.Objects.Count == 0)) cautions.Add(Empty);
+        if (PrintPrep.PastTheEdge(report) is { } wide) cautions.Add(wide);
+        if (ChartCount.Warning(report) is { } charts) cautions.Add(charts);
         var (main, subs) = RenderPrep.ConvertWithSubreports(report);
+        string everything = string.Join("\n", subs.Values.Append(main));
         // What each formula became. The converter also handles running counts and totals that the
         // translation of one formula alone cannot, so its result decides, not the translation.
         var converted = subs.Values.Append(main).Select(XDocument.Parse).SelectMany(d => d.Descendants())
@@ -95,6 +101,11 @@ public static partial class ReportModel
         foreach (var (part, where) in RenderPrep.AllSubreports(report).Select(s => (s, " (in a subreport)")).Prepend((report, "")))
         {
             string used = string.Join("\n", Fingerprint(part));
+            // Crystal saves the columns a report uses. One that nothing shows was used by something that could not be read.
+            var idle = part.Fields.OfType<DatabaseField>().Where(d => !Regex.IsMatch(used, $@"{Regex.Escape($"{d.TableName}.{d.ColumnName}")}(?!\w)", RegexOptions.IgnoreCase)
+                && !everything.Contains($"Fields!{NotInName().Replace(d.ColumnName, "_")}.", StringComparison.OrdinalIgnoreCase)).Select(d => d.ColumnName).ToList();
+            if (idle.Count > 0)
+                cautions.Add($"Nothing on the page{where} shows {string.Join(", ", idle.Take(6).Select(c => $"“{c}”"))}{(idle.Count > 6 ? $" and {idle.Count - 6} more columns" : "")}, although the report reads {(idle.Count == 1 ? "it" : "them")}. A chart or another part may be missing. Compare it with the old report by eye.");
             foreach (var formula in part.Fields.OfType<FormulaField>())
             {
                 if (Comments().Replace(formula.FormulaText, "").Trim().Length == 0) continue;
@@ -105,7 +116,7 @@ public static partial class ReportModel
             }
             foreach (var o in part.Sections.SelectMany(s => s.Objects))
             {
-                if (o is ChartObject) cautions.Add($"Chart “{o.Name}”{where} is redrawn, so it can look different from Crystal's. Check it by eye.");
+                if (o is ChartObject chart) cautions.Add(ChartText.Caution(chart, where));
                 if (o is CrossTabObject) cautions.Add($"Cross-tab “{o.Name}”{where}: totals can move position and wide ones can be cut off. Check it by eye.");
             }
         }
@@ -122,10 +133,10 @@ public static partial class ReportModel
 
     /// <summary>A copy of a section with other objects or another look; the model has no setters for these.</summary>
     internal static Section With(this Section s, List<ReportObject>? objects = null, int? height = null,
-        string? backColor = null, string? backColorFormula = null) => new()
+        string? backColor = null, string? backColorFormula = null, bool? newPageBefore = null) => new()
     {
         Type = s.Type, GroupLevel = s.GroupLevel, HeightTwips = height ?? s.HeightTwips, Suppress = s.Suppress,
-        NewPageBefore = s.NewPageBefore, NewPageAfter = s.NewPageAfter, ResetPageNumber = s.ResetPageNumber,
+        NewPageBefore = newPageBefore ?? s.NewPageBefore, NewPageAfter = s.NewPageAfter, ResetPageNumber = s.ResetPageNumber,
         PrintAtBottomOfPage = s.PrintAtBottomOfPage, Underlay = s.Underlay, KeepTogether = s.KeepTogether,
         AreaKeepTogether = s.AreaKeepTogether, SuppressBlank = s.SuppressBlank, RepeatGroupHeader = s.RepeatGroupHeader,
         SuppressFormula = s.SuppressFormula, NewPageBeforeFormula = s.NewPageBeforeFormula,

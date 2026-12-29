@@ -71,6 +71,8 @@ public static partial class Beautifier
     private static readonly HashSet<string> WideFaces = new(StringComparer.OrdinalIgnoreCase)
         { "Arial", "Helvetica", "Tahoma", "Verdana", "Microsoft Sans Serif", "MS Sans Serif", "Segoe UI", "Times New Roman", "Liberation Sans" };
 
+    internal static string? Face(string? name) => NarrowFace is not null && name is not null && WideFaces.Contains(name) ? NarrowFace : name;
+
     /// <param name="rows">What will be printed, so that rows are made tall enough for values that wrap.</param>
     /// <returns>The restyled report, and what could not be laid out as asked.</returns>
     public static (ReportDefinition Report, IReadOnlyList<string> Notes) Apply(ReportDefinition report, Theme theme, Arrangement? look = null, IReadOnlyDictionary<string, DataTable>? rows = null)
@@ -187,7 +189,6 @@ public static partial class Beautifier
 
         var was = o.Format;
         bool narrow = NarrowFace is not null && o.Format.FontName is { } face && WideFaces.Contains(face);
-        string? Face(string? name) => NarrowFace is not null && name is not null && WideFaces.Contains(name) ? NarrowFace : name;
         // Bold is wider, so it is added only where the narrower face has made room for it.
         bool total = section.Type is SectionType.GroupFooter or SectionType.ReportFooter && o is FieldObject f && ReportModel.IsNumeric(report, f);
         bool bold = o.Format.Bold || narrow && (heading || title || total || section.Type == SectionType.GroupHeader);

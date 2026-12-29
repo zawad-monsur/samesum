@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Samesum.Core.Compare;
@@ -36,7 +37,7 @@ public sealed record Comparison(Verdict Verdict, string Summary, IReadOnlyList<D
 
 public sealed record CompareOptions
 {
-    /// <summary>Clock times and today's date change with every run, so they can be left out.</summary>
+    /// <summary>The time of printing changes with every run, so it can be left out. Other times are compared.</summary>
     public bool IgnoreClock { get; init; }
 }
 
@@ -50,21 +51,38 @@ public static partial class Comparer
     public static Comparison Compare(Document old, Document now, CompareOptions? options = null)
     {
         options ??= new CompareOptions();
-        var byLine = Compare(old, now, options, byPlace: false);
-        if (byLine.Verdict == Verdict.Same) return byLine;
-        // Going cell by cell explains some layouts, but takes repeated headers apart. Neither way
-        // passes a figure that is not there, so the one that leaves less open is the better reading.
-        var byPlace = Compare(old, now, options, byPlace: true);
-        return (byPlace.Verdict, byPlace.Differences.Count).CompareTo((byLine.Verdict, byLine.Differences.Count)) < 0 ? byPlace : byLine;
+        // Going cell by cell explains some layouts, but takes repeated headers apart, and breaking
+        // paragraphs alike explains a letter but not a form. No way passes a figure that is not there,
+        // so the one that leaves least open is the best reading.
+        Comparison? best = null;
+        foreach (var (byPlace, rewrap) in new[] { (false, false), (true, false), (false, true), (true, true) })
+        {
+            // A sheet has rows, not paragraphs.
+            if (rewrap && (old.Pages.Count == 0 || now.Pages.Count == 0)) break;
+            var reading = Compare(old, now, options, byPlace, rewrap);
+            if (reading.Verdict == Verdict.Same) return reading;
+            if (best is null || (reading.Verdict, reading.Differences.Count).CompareTo((best.Verdict, best.Differences.Count)) < 0) best = reading;
+        }
+        return best!;
     }
 
-    private static Comparison Compare(Document old, Document now, CompareOptions options, bool byPlace)
+    private static Comparison Compare(Document old, Document now, CompareOptions options, bool byPlace, bool rewrap)
     {
         var ignored = new List<string>();
         var a = Prepare(old, options, ignored);
         var b = Prepare(now, options, ignored);
+        if (rewrap) b = Rewrap.Paragraphs(a, b);
 
+        bool paged = old.Pages.Count > 0 && now.Pages.Count > 0;
         var pairs = Align(a, b);
+        for (int i = 0; i < pairs.Count; i++)
+        {
+            if (pairs[i] is not ({ } x, { } y) || x.Key == y.Key) continue;
+            Line left = Rewrap.Apart(x, y), right = Rewrap.Apart(y, x);
+            if (!ReferenceEquals(left, x)) a[a.FindIndex(l => ReferenceEquals(l, x))] = left;
+            if (!ReferenceEquals(right, y)) b[b.FindIndex(l => ReferenceEquals(l, y))] = right;
+            pairs[i] = (left, right);
+        }
         var differences = new List<Difference>();
         int matched = 0, formatOnly = 0;
         var leftOld = new List<Line>();
@@ -93,8 +111,18 @@ public static partial class Comparer
             leftNew.Remove(other);
             matched += Numbers(line);
             // A page header lands between other rows when pages break elsewhere.
-            if (line.Repeats || other.Repeats) ignored.Add("Page header at another page break: " + line.Text);
+            if ((line.Repeats || other.Repeats) && !(line.HasFigures && line.Page == other.Page)) ignored.Add("Page header at another page break: " + line.Text);
             else differences.Add(new Difference(DifferenceKind.Moved, line.Text, other.Text, line.Text, MarkOf(line), MarkOf(other)));
+        }
+
+        // A row on another page whose long word broke at another letter. Every other word has to be there, and every figure.
+        foreach (var line in leftOld.ToList())
+        {
+            if (!line.HasFigures || leftNew.FirstOrDefault(l => CutShort(line, l)) is not { } other) continue;
+            leftOld.Remove(line);
+            leftNew.Remove(other);
+            matched += Numbers(line);
+            foreach (var (s, t) in line.Tokens.Zip(other.Tokens)) if (s.Key != t.Key) Report(s, t, line, other);
         }
 
         Regroup(leftOld, leftNew);
@@ -110,16 +138,16 @@ public static partial class Comparer
         var oldKeys = allOld.Select(l => l.Key).ToHashSet();
         var newKeys = allNew.Select(l => l.Key).ToHashSet();
         foreach (var l in leftOld)
-            if (!l.HasNumbers && newKeys.Contains(l.Key)) ignored.Add("Repeated heading: " + l.Text);
+            if (!l.HasFigures && newKeys.Contains(l.Key)) ignored.Add("Repeated heading: " + l.Text);
             else differences.Add(new Difference(DifferenceKind.Missing, l.Text, "", l.Text, MarkOf(l), null));
         foreach (var l in leftNew)
-            if (!l.HasNumbers && oldKeys.Contains(l.Key)) ignored.Add("Repeated heading: " + l.Text);
+            if (!l.HasFigures && oldKeys.Contains(l.Key)) ignored.Add("Repeated heading: " + l.Text);
             else differences.Add(new Difference(DifferenceKind.Extra, "", l.Text, l.Text, null, MarkOf(l)));
 
         differences.Sort((p, q) => p.Kind != q.Kind ? p.Kind.CompareTo(q.Kind) : Place(p).CompareTo(Place(q)));
         int numbersOld = allOld.Sum(Numbers) - excusedOld, numbersNew = allNew.Sum(Numbers) - excusedNew;
         var totals = ColumnTotals.Of(allOld, allNew);
-        var (verdict, summary) = Judge(differences, totals, numbersOld, numbersNew, matched);
+        var (verdict, summary) = Judge(differences, totals, numbersOld, numbersNew, matched, Dates(allOld), Dates(allNew));
         return new Comparison(verdict, summary, differences, totals, ignored.Distinct().ToList(), numbersOld, numbersNew, matched, formatOnly, allOld.Count, allNew.Count);
 
         // Cells of one record that stand at slightly different heights fall into lines differently
@@ -159,8 +187,8 @@ public static partial class Comparer
             var words = news.Values.SelectMany(n => n).Where(n => !settled.Contains(n.Token)).ToList();
             foreach (var (token, line) in olds.Where(o => !settled.Contains(o.Token)).ToList())
             {
-                if (Before(token, line, allOld) is not { } before || token.Kind == TokenKind.Number && before.Kind == TokenKind.Number) continue;
-                double reach = line.Height * (token.Kind == TokenKind.Number ? 0.9 : 2.5);
+                if (Before(token, line, allOld) is not { } before || token.IsFigure && before.IsFigure) continue;
+                double reach = line.Height * (token.IsFigure ? 0.9 : 2.5);
                 var (page, baseline) = Expected(line);
                 int at = words.FindIndex(n => n.Token.Key == token.Key && n.Line.Page == page && Math.Abs(n.Line.Baseline - baseline) < reach && Before(n.Token, n.Line, allNew)?.Key == before.Key);
                 if (at < 0) continue;
@@ -241,7 +269,7 @@ public static partial class Comparer
                 int at = all.IndexOf(beside);
                 string key = string.Join(' ', cut.Select(t => t.Key));
                 var part = spare.FirstOrDefault(l => l.Key == key && l.Page == beside.Page && Math.Abs(all.IndexOf(l) - at) <= 2);
-                if (part is null) return;
+                if (part is null || paged && !Together([beside, part]) || paged && !InPlace(cut, part.Tokens)) return;
                 spare.Remove(part);
                 matched += Numbers(part);
                 tokens.RemoveAll(p => p.Item1 is null || p.Item2 is null);
@@ -259,7 +287,7 @@ public static partial class Comparer
             bool numbers = s?.Kind == TokenKind.Number && t?.Kind == TokenKind.Number;
             if (numbers && s!.Value == t!.Value && (s.Symbol.Length == 0 || t.Symbol.Length == 0)) { matched++; formatOnly++; return; }
             var kind = numbers && s!.Symbol == t!.Symbol && Rounds(s, t) ? DifferenceKind.Rounding
-                : s?.Kind == TokenKind.Number || t?.Kind == TokenKind.Number ? DifferenceKind.Number
+                : s?.IsFigure == true || t?.IsFigure == true || s is not null && t is not null && (Rewrap.LosesFigure(s.Raw, t.Raw) || HalfOfDay(s.Raw) && HalfOfDay(t.Raw)) ? DifferenceKind.Number
                 : DifferenceKind.Text;
             differences.Add(new Difference(kind, s?.Raw ?? "", t?.Raw ?? "", x.Text, s is null ? MarkOf(x) : MarkOf(x, s), t is null ? MarkOf(y) : MarkOf(y, t))
             {
@@ -271,26 +299,45 @@ public static partial class Comparer
         // Only neighbouring leftovers are joined, so a figure cannot be excused by one far away.
         void Regroup(List<Line> olds, List<Line> news)
         {
+            // The same words add up to the same sum in any order, so most pairs need no closer look.
+            var sums = new Dictionary<Line, long>(ReferenceEqualityComparer.Instance);
+            foreach (var line in olds.Concat(news)) sums[line] = line.Tokens.Sum(t => (long)t.Key.GetHashCode());
+            long Sum(List<Line> lines, int from, int count) { long sum = 0; for (int k = from; k < from + count; k++) sum += sums[lines[k]]; return sum; }
+
             for (int i = 0; i < olds.Count; i++)
             {
                 bool done = false;
                 for (int take = 1; take <= 3 && i + take <= olds.Count && !done; take++)
+                {
+                    long wanted = Sum(olds, i, take);
                     for (int j = 0; j < news.Count && !done; j++)
                         for (int with = 1; with <= 3 && j + with <= news.Count && !done; with++)
                         {
-                            if (take == 1 && with == 1) continue;
+                            if (take == 1 && with == 1 || Sum(news, j, with) != wanted) continue;
                             var p = olds.GetRange(i, take);
                             var q = news.GetRange(j, with);
-                            if (!Adjacent(p, a) || !Adjacent(q, b) || !SameWords(p, q)) continue;
+                            if (!Adjacent(p, a) || !Adjacent(q, b) || !SameWords(p, q) || paged && !(Together(p) && Together(q))) continue;
                             matched += p.Sum(Numbers);
                             olds.RemoveRange(i, take);
                             news.RemoveRange(j, with);
                             i--;
                             done = true;
                         }
+                }
             }
         }
     }
+
+    // Cells of one record can fall a hair apart in another font. A figure a whole row away is another record's.
+    private static bool Together(List<Line> lines) => !lines.Any(l => l.HasFigures)
+        || lines.Zip(lines.Skip(1)).All(p => p.First.Page == p.Second.Page && Math.Abs(p.First.Baseline - p.Second.Baseline) <= Math.Max(p.First.Height, p.Second.Height));
+
+    // And one that stands in another column is another figure, though it may have the same value.
+    private static bool InPlace(IReadOnlyList<Token> x, IReadOnlyList<Token> y) => x.Zip(y).All(p => p.First.Left < p.Second.Right && p.Second.Left < p.First.Right);
+
+    private static bool CutShort(Line x, Line y) => x.Tokens.Count == y.Tokens.Count && x.Tokens.Zip(y.Tokens).All(p => p.First.Key == p.Second.Key
+        || !p.First.Raw.Any(char.IsDigit) && !p.Second.Raw.Any(char.IsDigit) && Math.Min(p.First.Raw.Length, p.Second.Raw.Length) >= 3
+            && (p.First.Raw.StartsWith(p.Second.Raw, StringComparison.Ordinal) || p.Second.Raw.StartsWith(p.First.Raw, StringComparison.Ordinal)));
 
     private static bool Adjacent(List<Line> lines, List<Line> all)
     {
@@ -299,9 +346,14 @@ public static partial class Comparer
         return lines.Select((l, i) => at + i < all.Count && ReferenceEquals(all[at + i], l)).All(x => x);
     }
 
+    // Words may change places when a label moves beside its value. Figures may not: “2 .. 17, 3 .. 5” with
+    // its figures the other way round has the same words too. And as many lines as before were not regrouped.
     private static bool SameWords(List<Line> p, List<Line> q) =>
-        p.SelectMany(l => l.Tokens).Select(t => t.Key).Order(StringComparer.Ordinal)
+        Keys(p, all: p.Count == q.Count).SequenceEqual(Keys(q, all: p.Count == q.Count)) && p.SelectMany(l => l.Tokens).Select(t => t.Key).Order(StringComparer.Ordinal)
             .SequenceEqual(q.SelectMany(l => l.Tokens).Select(t => t.Key).Order(StringComparer.Ordinal));
+
+    private static IEnumerable<string> Keys(List<Line> lines, bool all) =>
+        lines.SelectMany(l => l.Tokens).Where(t => all || t.IsFigure).Select(t => t.Key);
 
     /// <summary>Words of the old report that are nowhere in the new one, as opposed to standing elsewhere.</summary>
     public static IReadOnlyList<string> LostWords(IReadOnlyList<Difference> differences)
@@ -311,10 +363,14 @@ public static partial class Comparer
             .Where(w => { if (now.GetValueOrDefault(w) == 0) return true; now[w]--; return false; }).ToList();
     }
 
-    private static (Verdict, string) Judge(List<Difference> d, IReadOnlyList<ColumnTotal> totals, int old, int now, int matched)
+    private static int Dates(List<Line> lines) => lines.Sum(l => l.Tokens.Count(t => t.Kind != TokenKind.Number && t.IsFigure));
+
+    private static (Verdict, string) Judge(List<Difference> d, IReadOnlyList<ColumnTotal> totals, int old, int now, int matched, int datesOld, int datesNew)
     {
-        if (old == 0 || now == 0)
-            return (Verdict.CannotTell, "One of the files has no figures in it, so there is nothing to prove.");
+        if (old + datesOld == 0 && now + datesNew == 0)
+            return (Verdict.CannotTell, $"Neither file has a figure in it, so there is nothing to prove. {(d.Count == 0 ? "All wording matches." : Count(d.Count, "wording or order difference") + " to look at.")}");
+        if (old + datesOld == 0 || now + datesNew == 0)
+            return (Verdict.Different, $"The {(now + datesNew == 0 ? "new" : "old")} file has no figures at all, and the other has {old + datesOld + now + datesNew}.");
         int numbers = d.Count(x => x.Kind == DifferenceKind.Number);
         int lost = d.Count(x => x.Kind is DifferenceKind.Missing or DifferenceKind.Extra && HasDigit(x.Line));
         int rounding = d.Count(x => x.Kind == DifferenceKind.Rounding);
@@ -323,9 +379,10 @@ public static partial class Comparer
         // Not reached by any known input: a guard, so that an unexplained count never reads as a pass.
         if (matched + rounding != old || matched + rounding != now)
             return (Verdict.CannotTell, $"Only {matched} of {old} old and {now} new figures could be matched. Check this report by hand.");
+        string all = old == 0 ? $"{datesOld} dates and times" : $"{matched + rounding} figures";
         if (d.Count > 0)
-            return (Verdict.Review, $"All {matched + rounding} figures match{(rounding > 0 ? $", {rounding} of them only after rounding" : "")}. {Count(d.Count - rounding, "wording or order difference")} to look at.{(LostWords(d).Count == 0 ? " No word is missing." : "")}");
-        return (Verdict.Same, $"All {matched} figures and all wording match.");
+            return (Verdict.Review, $"All {all} match{(rounding > 0 ? $", {rounding} of them only after rounding" : "")}{(d.Any(x => x.Kind == DifferenceKind.Moved && HasDigit(x.Line)) ? ", but some stand in another place" : "")}. {Count(d.Count - rounding, "wording or order difference")} to look at.{(LostWords(d).Count == 0 ? " No word is missing." : "")}");
+        return (Verdict.Same, $"All {all} and all wording match.");
 
         static bool HasDigit(string s) => s.Any(char.IsDigit);
         static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
@@ -345,7 +402,7 @@ public static partial class Comparer
             foreach (var original in lines)
             {
                 var line = doc.Pages.Count > 0 ? WithoutPageNumber(original, lines, doc.Pages[original.Page - 1].Height, ignored) : WithoutWholePageNumber(original, ignored);
-                if (options.IgnoreClock) line = WithoutClock(line, ignored);
+                if (options.IgnoreClock) line = WithoutClock(line, doc.PrintedAt, ignored);
                 if (line.Tokens.Count > 0) cleaned.Add(line);
             }
             pages.Add(cleaned);
@@ -403,13 +460,32 @@ public static partial class Comparer
         return line;
     }
 
-    private static Line WithoutClock(Line line, List<string> ignored)
+    /// <summary>Takes out the time of printing and no other: the times in the rows of an attendance report are its figures.</summary>
+    private static Line WithoutClock(Line line, DateTimeOffset? printed, List<string> ignored)
     {
-        var rest = line.Tokens.Where(t => !Clock().IsMatch(t.Raw)).ToList();
+        var rest = line.Tokens.ToList();
+        for (int i = rest.Count - 1; i >= 0; i--)
+        {
+            if (!Clock().IsMatch(rest[i].Raw)) continue;
+            string half = i + 1 < rest.Count && HalfOfDay(rest[i + 1].Raw) ? rest[i + 1].Raw : "";
+            bool labelled = rest.Take(i).TakeLast(4).Any(t => PrintLabel().IsMatch(t.Raw));
+            if (labelled || printed is { } at && Alone(rest, i, at) && TimeOnly.TryParse(rest[i].Raw + " " + half, CultureInfo.InvariantCulture, out var time) && (Near(time, at.DateTime) || Near(time, at.LocalDateTime)))
+                rest.RemoveRange(i, half.Length > 0 ? 2 : 1);
+        }
         if (rest.Count == line.Tokens.Count) return line;
         ignored.Add("Print time: " + string.Join(' ', line.Tokens.Except(rest).Select(t => t.Raw)));
         return line.With(rest);
+
+        // Someone can clock out in the minute of printing. That time stands in a row, among other figures.
+        static bool Alone(List<Token> line, int clock, DateTimeOffset at) =>
+            line.Where((t, k) => k != clock && t.IsFigure).All(t => !Clock().IsMatch(t.Raw) && t.Kind == TokenKind.Text && t.Raw.Contains(at.Day.ToString(CultureInfo.InvariantCulture)))
+            && line.Count(t => t.IsFigure) <= 2;
+
+        // Printing takes a while, and a minute can pass before the file is saved.
+        static bool Near(TimeOnly time, DateTime at) => Math.Abs((at.TimeOfDay - time.ToTimeSpan()).TotalMinutes) is <= 3 or >= 1437;
     }
+
+    private static bool HalfOfDay(string word) => word.Trim('.').ToLowerInvariant() is "am" or "pm" or "a.m" or "p.m";
 
     private static bool Rounds(Token x, Token y)
     {
@@ -503,17 +579,21 @@ public static partial class Comparer
             b = b.GetRange(half, b.Count - half);
         }
 
+        // Most pairs share no word at all, or differ too much in length, and need no closer look.
+        var (inA, inB) = (a.Select(Outline).ToArray(), b.Select(Outline).ToArray());
+        double Likeness(int i, int j) =>
+            !(inA[i].Figures && inB[j].Figures) && ((inA[i].Words & inB[j].Words) == 0 || 4 * Math.Min(inA[i].Weight, inB[j].Weight) < inA[i].Weight + inB[j].Weight) ? 0 : Alike(a[i], b[j]);
         var score = new double[a.Count + 1, b.Count + 1];
         for (int i = a.Count - 1; i >= 0; i--)
             for (int j = b.Count - 1; j >= 0; j--)
             {
-                double alike = Alike(a[i], b[j]);
+                double alike = Likeness(i, j);
                 score[i, j] = Math.Max(Math.Max(score[i + 1, j], score[i, j + 1]), alike >= 0.5 ? alike + score[i + 1, j + 1] : 0);
             }
         int x = 0, y = 0;
         while (x < a.Count && y < b.Count)
         {
-            double alike = Alike(a[x], b[y]);
+            double alike = Likeness(x, y);
             if (alike >= 0.5 && score[x, y] == alike + score[x + 1, y + 1]) into.Add((a[x++], b[y++]));
             else if (score[x, y] == score[x + 1, y]) into.Add((a[x++], null));
             else into.Add((null, b[y++]));
@@ -521,6 +601,9 @@ public static partial class Comparer
         while (x < a.Count) into.Add((a[x++], null));
         while (y < b.Count) into.Add((null, b[y++]));
     }
+
+    private static (ulong Words, int Weight, bool Figures) Outline(Line line) =>
+        (line.Tokens.Aggregate(0UL, (bits, t) => bits | 1UL << (t.Key.GetHashCode() & 63)), line.Tokens.Sum(t => t.Kind == TokenKind.Text ? 2 : 1), line.Tokens.All(t => t.Kind == TokenKind.Number));
 
     /// <summary>How alike two lines are, 0 to 1. Words count double: they say whose figures these are.</summary>
     private static double Alike(Line x, Line y)
@@ -589,6 +672,9 @@ public static partial class Comparer
 
     [GeneratedRegex(@"^\d{1,2}:\d{2}(:\d{2})?([AaPp][Mm])?$")]
     private static partial Regex Clock();
+
+    [GeneratedRegex(@"^(re)?(print|printed|printing|generated|run)[:.]?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PrintLabel();
 }
 
 /// <summary>

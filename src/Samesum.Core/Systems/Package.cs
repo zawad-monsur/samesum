@@ -45,7 +45,7 @@ public static class Package
                 Write($"previews/{result.Path}.pdf", preview!);
                 if (report.RowsFrom is RowsFrom.Database or RowsFrom.Command)
                     foreach (var need in TableNeeds.Of(ReportRenderer.Parse(original)))
-                        Write(QueryFile(report.Path, need), Encoding.UTF8.GetBytes(Query(report.RowsFrom, need)));
+                        Write(QueryFile(report.Path, need), Encoding.UTF8.GetBytes(Query(report.RowsFrom, need, system.Oracle)));
             }
             results.Add(result);
             packaged.Add(new PackagedReport(report.Name, report.Path, Hash(original), report.RowsFrom, result.Outcome, result.Notes));
@@ -76,12 +76,14 @@ public static class Package
         }
     }
 
-    private static string Query(RowsFrom from, NeededTable need) =>
+    private static string Query(RowsFrom from, NeededTable need, bool oracle) =>
         $"-- Rows for “{need.Name}”{(need.Subreport is null ? "" : $" in the subreport “{need.Subreport}”")}.\n"
         + (from == RowsFrom.Command
             ? "-- The old report had its own SQL typed in, which cannot be read from the file. Copy it from Crystal\n-- (Database Expert, Edit Command) over the query below.\n"
+            : oracle ? "-- If the old report called a stored procedure, take the query out of it and put it here.\n"
             : "-- If the old report called a stored procedure, call it here instead: EXEC the_procedure @Month, @Year\n")
-        + "-- A report parameter called Month is @Month here.\n" + need.SuggestedSql + "\n";
+        + (oracle ? "-- Written for Oracle. samesum can only query SQL Server, so run this yourself and load the rows as CSV or Excel.\n-- A report parameter called Month is :Month here.\n"
+            : "-- A report parameter called Month is @Month here.\n") + need.SqlFor(oracle) + "\n";
 
     public static string QueryFile(string path, NeededTable need) =>
         $"queries/{Path.ChangeExtension(path, null)}/{string.Join("_", $"{(need.Subreport is null ? "" : need.Subreport + ".")}{need.Name}".Split('/', '\\', ':', '*', '?', '"', '<', '>', '|'))}.sql";

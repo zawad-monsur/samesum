@@ -39,6 +39,7 @@ public static partial class SampleData
         // Tables that nothing links are multiplied together, so only the one the details read gets many rows.
         string main = needs.Count > 1 ? MostReadByDetails(report, needs) : needs.FirstOrDefault()?.Name ?? "";
         var groups = report.Groups.Select(g => g.FieldName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var written = TextValues.In(report).DistinctBy(c => (c.Table + "." + c.Column).ToLowerInvariant()).ToDictionary(c => c.Table + "." + c.Column, c => c.Holds, StringComparer.OrdinalIgnoreCase);
 
         return needs.ToDictionary(n => n.Name, n =>
         {
@@ -48,6 +49,7 @@ public static partial class SampleData
             for (int i = 0; i < count; i++)
                 table.Rows.Add([.. n.Columns.Select((c, k) => linked.Contains(n.Name + "." + c.Name)
                     ? Key(table.Columns[k].DataType)
+                    : written.TryGetValue(n.Name + "." + c.Name, out var holds) ? Written(holds, c.Name, groups.Contains(c.Name) ? i * 3 / rows : i, k)
                     : Value(c.Name, table.Columns[k].DataType, groups.Contains(c.Name) ? i * 3 / rows : i, k))]);
             return table;
         }, StringComparer.OrdinalIgnoreCase);
@@ -75,10 +77,15 @@ public static partial class SampleData
 
     private static object Key(Type t) => t == typeof(string) ? "1" : t == typeof(DateTime) ? new DateTime(2026, 1, 1) : Convert.ChangeType(1, t);
 
+    // An amount or a date kept as text: a word there would print as a blank and hide the figure.
+    private static string Written(TextValues.Holds holds, string column, int i, int k) => holds == TextValues.Holds.Date
+        ? ((DateTime)Value(column, typeof(DateTime), i, k)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        : ((decimal)Value(column, typeof(decimal), i, k)).ToString(CultureInfo.InvariantCulture);
+
     private static object Value(string column, Type type, int i, int k)
     {
         string n = column.ToLowerInvariant();
-        if (type == typeof(DateTime)) return new DateTime(2026, 1, 5).AddDays(i * 3 + k % 4);
+        if (type == typeof(DateTime)) return new DateTime(2026, 1, 5).AddDays(i * 3 + k % 4).AddMinutes(IsTime(n) ? Minutes(i, k) : 0);
         if (type == typeof(bool)) return (i + k) % 3 != 0;
         if (type != typeof(string))
         {
@@ -90,6 +97,7 @@ public static partial class SampleData
             decimal cents = n.Contains("qty") || n.Contains("quant") || n.Contains("disc") || n.Contains("perc") ? 0 : (i * 35 + k * 15) % 100 / 100m;
             return Convert.ChangeType(whole + cents, type);
         }
+        if (IsTime(n)) return DateTime.MinValue.AddMinutes(Minutes(i, k)).ToString("HH:mm", CultureInfo.InvariantCulture);
         if (n.Contains("curr")) return "USD";
         if (n.Contains("month")) return CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(1 + i % 12);
         if (n.Contains("year")) return "2026";
@@ -102,6 +110,9 @@ public static partial class SampleData
         if (n.Contains("name") || n.Contains("customer")) return People[i % People.Length];
         return column.Length > 14 ? column[..14] : column;
     }
+
+    private static bool IsTime(string column) => column.EndsWith("time", StringComparison.Ordinal);
+    private static int Minutes(int i, int k) => 8 * 60 + (i * 7 + k * 53) % 600;
 
     [GeneratedRegex(@"\{@([^}]+)\}")]
     private static partial Regex FormulaName();

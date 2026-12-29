@@ -101,6 +101,21 @@ public class ComparerTests
     [Fact]
     public void Files_without_figures_prove_nothing() => Assert.Equal(Verdict.CannotTell, Compare("a,b\n", "a,b\n").Verdict);
 
+    [Fact]
+    public void A_file_that_lost_every_figure_is_different()
+    {
+        Assert.Equal(Verdict.Different, Compare("a,b\nAmber,12\n", "a,b\nAmber,\n").Verdict);
+        Assert.Equal(Verdict.Different, Compare("a,b\nAmber,\n", "a,b\nAmber,12\n").Verdict);
+    }
+
+    [Fact]
+    public void Dates_and_times_alone_are_enough_to_compare()
+    {
+        const string slip = "Name,Out,In\nAmber,14:11,15:04\n";
+        Assert.Equal(Verdict.Same, Compare(slip, slip).Verdict);
+        Assert.Equal(Verdict.Different, Compare(slip, slip.Replace("15:04", "16:04")).Verdict);
+    }
+
     /// <summary>The claim the product rests on, tried a thousand times: damage a report anywhere and it does not pass.</summary>
     [Fact]
     public void No_random_damage_passes()

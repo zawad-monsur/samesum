@@ -2,6 +2,7 @@ using Majorsilence.Crystal.Model;
 using Majorsilence.Crystal.Model.Fields;
 using Majorsilence.Crystal.Model.Objects;
 using Majorsilence.Crystal.RptEngine;
+using Majorsilence.Crystal.Runtime;
 using Samesum.Core.Compare;
 using Samesum.Core.Data;
 
@@ -72,7 +73,15 @@ public sealed class ReportProject
         foreach (var (id, _, o) in ReportEditor.Objects(report)) ids[o] = id;
         IReadOnlyList<string> notes = [];
         var applyLooks = design.Edits is { IsEmpty: false } edits ? ReportEditor.Apply(report, edits, design.Style) : null;
-        if (design.Style == Style.Beautified) (report, notes) = Beautifier.Apply(report, design.Accent is null ? Theme.Default : new Theme(design.Accent), design.Layout, Data.Tables);
+        if (design.Style == Style.Beautified)
+        {
+            var before = report;
+            var theme = design.Accent is null ? Theme.Default : new Theme(design.Accent);
+            (report, notes) = Beautifier.Apply(report, theme, design.Layout, Data.Tables);
+            ChartCount.Carry(before, report);
+            foreach (var chart in RenderPrep.AllSubreports(report).Prepend(report).SelectMany(p => p.Sections).SelectMany(s => s.Objects).OfType<ChartObject>())
+                SkippedCharts.Remember(chart, SkippedCharts.Of(chart) with { Theme = theme });
+        }
         applyLooks?.Invoke(report);
         return new BuiltReport(report, notes, ids);
     }
@@ -93,8 +102,8 @@ public sealed class ReportProject
     {
         var now = await RenderAsync(design, ExportFormat.Pdf, cancel);
         byte[] oldBytes = old?.Bytes ?? (await RenderAsync(new Design(), ExportFormat.Pdf, cancel)).Bytes;
-        var a = DocumentReader.Read(old?.Name ?? "original.pdf", oldBytes);
-        var b = DocumentReader.Read("new.pdf", now.Bytes);
+        var a = DocumentReader.Read(old?.Name ?? "original.pdf", oldBytes, mayBeEmpty: old is null);
+        var b = DocumentReader.Read("new.pdf", now.Bytes, mayBeEmpty: true);
         return (now, oldBytes, Comparer.Compare(a, b, options));
     }
 }

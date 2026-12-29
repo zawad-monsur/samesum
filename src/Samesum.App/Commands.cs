@@ -41,6 +41,7 @@ internal static class Commands
             Console.WriteLine(InventoryPage.Headline(found));
             foreach (var r in found.Reports) Console.WriteLine($"{r.Readiness,-10} {(r.UsedBy.Count > 0 ? $"used {r.UsedBy.Count}x" : "not used"),-9} {r.Path}");
             foreach (var m in found.Missing) Console.WriteLine($"{"Missing",-10} used {m.UsedBy.Count}x   {m.Name}.rpt");
+            foreach (var w in found.WrongFolders) Console.WriteLine($"{"Misplaced",-10} {w.UsedBy.File}:{w.UsedBy.Line} asks for {w.Asked}, which is at {string.Join(" and ", w.FoundAt)}");
             if (args.Length == 2)
             {
                 await File.WriteAllTextAsync(args[1], InventoryPage.Html(found));

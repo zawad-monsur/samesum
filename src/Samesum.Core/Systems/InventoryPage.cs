@@ -46,6 +46,9 @@ public static class InventoryPage
         if (s.Missing.Count > 0)
             html.Append("<h2>Called by the code, but the file is missing</h2><div class=\"scroll\"><table><tbody>")
                 .Append(string.Concat(s.Missing.Select(m => $"<tr><td><b>{E(m.Name)}.rpt</b><td>{string.Join("<br>", m.UsedBy.Take(5).Select(u => $"<small>{E(u.File)}:{u.Line}</small>"))}</tr>"))).Append("</tbody></table></div>");
+        if (s.WrongFolders.Count > 0)
+            html.Append("<h2>Looked for in the wrong folder</h2><p>These reports exist, but this code asks for them in a folder that does not hold them, so the page fails there.</p><div class=\"scroll\"><table><thead><tr><th>The code<th>Asks for<th>The file is at</tr></thead><tbody>")
+                .Append(string.Concat(s.WrongFolders.Select(w => $"<tr><td><small>{E(w.UsedBy.File)}:{w.UsedBy.Line}</small><td>{E(w.Asked)}<td>{string.Join("<br>", w.FoundAt.Select(E))}</tr>"))).Append("</tbody></table></div>");
         if (s.CrystalCode.Count > 0)
             html.Append($"<h2>Code that works with Crystal directly</h2><p>These {s.CrystalCode.Count} files open or show reports through Crystal, so they have to change when Crystal goes.</p><p><small>{string.Join("<br>", s.CrystalCode.Select(E))}</small></p>");
         if (unused > 0)
@@ -59,7 +62,7 @@ public static class InventoryPage
 
     private static string Source(RowsFrom from) => from switch
     {
-        RowsFrom.Page => "The page",
+        RowsFrom.Page => "The page, which hands them over",
         RowsFrom.Database => "The database, by itself",
         RowsFrom.Command => "The database, with SQL typed into the report",
         _ => "No table",

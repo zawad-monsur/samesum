@@ -18,14 +18,17 @@ public static class DocumentReader
     /// <summary>Letters drawn one after another: a field's value, as a rule. Its words stay together.</summary>
     private sealed record Run(double Baseline, double Top, double Bottom, List<(string Text, double Left, double Right)> Words);
 
-    public static Document Read(string name, byte[] bytes, char? decimalSeparator = null)
+    /// <param name="mayBeEmpty">For a page samesum printed itself just now: no text on it is a finding, not a scan.</param>
+    public static Document Read(string name, byte[] bytes, char? decimalSeparator = null, bool mayBeEmpty = false)
     {
         try
         {
-            var (lines, pages) = bytes.AsSpan().StartsWith("%PDF"u8) ? Pdf(bytes) : Sheet(name, bytes);
+            bool isPdf = bytes.AsSpan().StartsWith("%PDF"u8);
+            var (lines, pages) = isPdf ? Pdf(bytes, mayBeEmpty) : Sheet(name, bytes);
             char separator = decimalSeparator ?? NumberReader.DetectSeparator(lines.SelectMany(l => l.Words.Select(w => w.Text))) ?? '.';
             return new Document(name, lines.Select(l => new Line(l.Page, l.Top, l.Height,
-                l.Words.Select(w => NumberReader.Read(w.Text, w.Left, w.Right, separator)).ToList()) { Baseline = l.Baseline }).ToList(), pages, separator);
+                l.Words.Select(w => NumberReader.Read(w.Text, w.Left, w.Right, separator)).ToList()) { Baseline = l.Baseline }).ToList(), pages, separator)
+                { PrintedAt = isPdf ? PrintedAt(bytes) ?? (mayBeEmpty ? DateTimeOffset.Now : null) : null };
         }
         catch (Exception e) when (e is not (ReportException or OutOfMemoryException))
         {
@@ -33,7 +36,13 @@ public static class DocumentReader
         }
     }
 
-    private static (List<RawLine>, List<(double, double)>) Pdf(byte[] bytes)
+    private static DateTimeOffset? PrintedAt(byte[] bytes)
+    {
+        using var pdf = PdfDocument.Open(bytes);
+        return pdf.Information.GetCreatedDateTimeOffset();
+    }
+
+    private static (List<RawLine>, List<(double, double)>) Pdf(byte[] bytes, bool mayBeEmpty)
     {
         using var pdf = PdfDocument.Open(bytes);
         var lines = new List<RawLine>();
@@ -47,7 +56,7 @@ public static class DocumentReader
                 lines.Add(new RawLine(page.Number, top, page.Height - line.Min(r => r.Bottom) - top, page.Height - line[0].Baseline, line.OrderBy(r => r.Words[0].Left).SelectMany(r => r.Words).ToList()));
             }
         }
-        if (lines.Count == 0) throw new ReportException("This PDF has no text in it. It is probably a scan, and there is nothing to compare.");
+        if (lines.Count == 0 && !mayBeEmpty) throw new ReportException("This PDF has no text in it. It is probably a scan, and there is nothing to compare.");
         return (lines, pages);
     }
 
@@ -111,7 +120,7 @@ public static class DocumentReader
                 run = null;
             }
             // Two fields can stand almost touching. A new drawing command with any gap at all is a new word.
-            else if (gap > size * 0.2 || letter.TextSequence != sequence && Math.Abs(gap) > size * 0.02) EndWord();
+            else if (gap > size * 0.2 || letter.TextSequence != sequence && Math.Abs(gap) > size * 0.02 && !Continues(word, letter.Value)) EndWord();
             sequence = letter.TextSequence;
 
             if (string.IsNullOrWhiteSpace(letter.Value)) { EndWord(); end = Math.Max(end, letter.EndBaseLine.X); if (!follows) end = letter.EndBaseLine.X; continue; }
@@ -129,6 +138,10 @@ public static class DocumentReader
         EndWord();
         runs.RemoveAll(r => r.Words.Count == 0);
         return runs;
+
+        // Crystal sets “711” and “.65” a hair apart. A point or comma never starts a word there, and it is one figure.
+        static bool Continues(StringBuilder word, string next) => word.Length > 0 && next is ("." or ",") && char.IsLetterOrDigit(word[^1])
+            || word.Length > 1 && word[^1] is ('.' or ',') && char.IsDigit(word[^2]) && next.Length == 1 && char.IsDigit(next[0]);
 
         void EndWord()
         {

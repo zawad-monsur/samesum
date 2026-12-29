@@ -12,6 +12,8 @@ public sealed record Token(string Raw, double Left, double Right)
     public decimal Value { get; init; }
     public int Decimals { get; init; }
     public string Symbol { get; init; } = "";
+    /// <summary>A number, or a date or time: on an attendance report the times are the figures.</summary>
+    public bool IsFigure => Kind == TokenKind.Number || NumberReader.IsDateOrTime(Raw);
 
     /// <summary>What two tokens must share to be the same figure or word, whatever its formatting.</summary>
     public string Key => Kind == TokenKind.Number ? "#" + Value.ToString("0.############################", CultureInfo.InvariantCulture) + Symbol : Raw;
@@ -26,12 +28,15 @@ public sealed record Line(int Page, double Top, double Height, IReadOnlyList<Tok
     public double Baseline { get; init; } = Top + Height;
     public Line With(IReadOnlyList<Token> tokens) => new(Page, Top, Height, tokens) { Baseline = Baseline, Repeats = Repeats };
     public bool HasNumbers => Tokens.Any(t => t.Kind == TokenKind.Number);
+    public bool HasFigures => Tokens.Any(t => t.IsFigure);
     public string Text => string.Join(' ', Tokens.Select(t => t.Raw));
 }
 
 public sealed record Document(string Name, IReadOnlyList<Line> Lines, IReadOnlyList<(double Width, double Height)> Pages, char DecimalSeparator)
 {
     public int NumberCount => Lines.Sum(l => l.Tokens.Count(t => t.Kind == TokenKind.Number));
+    /// <summary>When it was printed, as far as the file tells.</summary>
+    public DateTimeOffset? PrintedAt { get; init; }
 }
 
 public static partial class NumberReader
@@ -39,6 +44,11 @@ public static partial class NumberReader
     // Optional sign or bracket, optional symbol, digits with separators, optional symbol, % or trailing minus.
     [GeneratedRegex(@"^(?<open>\()?(?<sign>[-+−])?(?<pre>[$€£¥₹৳])?(?<sign2>[-−])?(?<digits>\d[\d.,'’\u00A0\u202F]*|[.,]\d+)(?<post>[$€£¥₹৳%])?(?<trail>[-−])?(?<close>\))?$")]
     private static partial Regex Shape();
+
+    [GeneratedRegex(@"^\(?\d{1,4}([-/.:](\d{1,4}|[A-Za-z]{3,9})){1,2}([AaPp][Mm])?[,)]?$")]
+    private static partial Regex DateOrTime();
+
+    public static bool IsDateOrTime(string raw) => DateOrTime().IsMatch(raw);
 
     /// <summary>
     /// The decimal separator a document uses, judged from numbers that can be read only one way.

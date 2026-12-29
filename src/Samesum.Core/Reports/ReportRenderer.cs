@@ -55,8 +55,24 @@ public static class ReportRenderer
         }
 
         return result is { Success: true, Report: { } report }
-            ? report
+            ? ChartCount.Remember(OwnTables(SkippedCharts.PutBack(report, rpt)), rpt)
             : throw new ReportException("This file could not be read as a Crystal report: " + string.Join("; ", result.Errors));
+    }
+
+    // The parser can file a column under a table that only another part of the report reads. The rows
+    // would then lack it, and it would print blank.
+    internal static ReportDefinition OwnTables(ReportDefinition report)
+    {
+        foreach (var part in RenderPrep.AllSubreports(report).Prepend(report))
+        {
+            var tables = part.DataSources.SelectMany(d => d.Tables).ToList();
+            foreach (var field in part.Fields.OfType<Majorsilence.Crystal.Model.Fields.DatabaseField>().Where(f => !tables.Any(t => ReportModel.Same(t.Alias, f.TableName) || ReportModel.Same(t.Name, f.TableName))))
+            {
+                var holds = tables.Where(t => t.Columns.Any(c => ReportModel.Same(c.Name, field.ColumnName))).ToList();
+                if (holds.Count == 1) field.TableName = holds[0].Alias.Length > 0 ? holds[0].Alias : holds[0].Name;
+            }
+        }
+        return report;
     }
 
     /// <summary>Renders <paramref name="report"/>, which is changed by it: pass a fresh one each time.</summary>
@@ -68,12 +84,23 @@ public static class ReportRenderer
         try
         {
             var warnings = new List<string>();
+            warnings.AddRange(PrintPrep.Apply(report));
+            if (ChartCount.Warning(report) is { } charts) warnings.Add(charts);
             WarnIfNothingMatches(report, data, warnings);
-            using var engineReport = await LoadAsync(null, report, Overrides(data), folder, warnings);
+            warnings.AddRange(TextValues.Warnings(report, data.Tables));
+            foreach (var sub in TableNeeds.Subreports(report))
+                if (data.Subreports.TryGetValue(sub.SubreportName, out var own)) warnings.AddRange(TextValues.Warnings(sub.Report!, own));
+            var drawing = format == ExportFormat.Pdf ? new ChartDrawing() : null;
+            using var engineReport = await LoadAsync(report, Overrides(report, data), folder, warnings, drawing);
             using var output = new MemoryStreamGen();
-            await engineReport.RunRender(output, format switch
+            if (drawing is not null)
             {
-                ExportFormat.Pdf => OutputPresentationType.PDF,
+                var pages = await engineReport.BuildPages();
+                drawing.Draw(pages);
+                await engineReport.RunRenderPdf(output, pages);
+            }
+            else await engineReport.RunRender(output, format switch
+            {
                 ExportFormat.Csv => OutputPresentationType.CSV,
                 ExportFormat.Excel => OutputPresentationType.Excel2007,
                 ExportFormat.ExcelDataOnly => OutputPresentationType.Excel2007DataOnly,
@@ -93,13 +120,15 @@ public static class ReportRenderer
     /// <param name="microsoft">For SSRS, Report Builder and Power BI, instead of the engine samesum prints with.</param>
     public static byte[] ToRdlZip(ReportDefinition report, string name, bool microsoft = false)
     {
+        var changed = PrintPrep.Apply(report);
         var (main, subreports) = RenderPrep.ConvertWithSubreports(report);
-        var notes = new List<string>();
+        var notes = new List<string>(changed);
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            Add(name, main);
-            foreach (var (stem, rdl) in subreports) Add(stem, rdl);
+            var parts = RenderPrep.SubreportDefinitionsByCompanion(report);
+            Add(name, ChartText.Print(main, report, numbered: false));
+            foreach (var (stem, rdl) in subreports) Add(stem, parts.TryGetValue(stem, out var part) ? ChartText.Print(rdl, part, numbered: false) : rdl);
             if (microsoft)
             {
                 using var guide = new StreamWriter(zip.CreateEntry("READ-ME.txt").Open());
@@ -126,17 +155,30 @@ public static class ReportRenderer
                 + string.Join(", ", report.TableLinks.Select(l => $"{l.SourceTable}.{l.SourceColumn} = {l.TargetTable}.{l.TargetColumn}")) + ". The report prints empty.");
     }
 
-    private static RuntimeOverrides Overrides(ReportData data) => new()
+    private static RuntimeOverrides Overrides(ReportDefinition report, ReportData data) => new()
     {
         // Copies: a render adds columns to the tables it is given.
-        TableData = data.Tables.ToDictionary(t => t.Key, t => t.Value.Copy()),
-        SubreportTableData = data.Subreports.ToDictionary(s => s.Key, s => s.Value.ToDictionary(t => t.Key, t => t.Value.Copy())),
+        TableData = data.Tables.ToDictionary(t => t.Key, t => PrintPrep.InOrder(report, t.Key, t.Value)),
+        SubreportTableData = data.Subreports.ToDictionary(s => s.Key, s => s.Value.ToDictionary(t => t.Key, t =>
+            TableNeeds.Subreports(report).FirstOrDefault(o => ReportModel.Same(o.SubreportName, s.Key))?.Report is { } own ? PrintPrep.InOrder(own, t.Key, t.Value) : t.Value.Copy())),
         Parameters = data.Parameters.Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value),
     };
 
+    // As the engine's own LoadAsync does it, with the text around the charts put in before the page is laid out.
+    private static async Task<Report> LoadAsync(ReportDefinition report, RuntimeOverrides overrides, string folder, List<string> warnings, ChartDrawing? drawing)
+    {
+        var prepared = await PrepareAsync(null, report, overrides, folder, warnings);
+        foreach (var (stem, sub) in RenderPrep.SubreportDefinitionsByCompanion(report))
+            if (Path.Combine(folder, stem + ".rdl") is var file && File.Exists(file)) File.WriteAllText(file, ChartText.Print(File.ReadAllText(file), sub, numbered: true, drawing));
+        var engineReport = await new RDLParser(ChartText.Print(prepared.Rdl, report, numbered: true, drawing)) { Folder = folder, SkipDatabaseSchemaValidation = true }.Parse();
+        await prepared.PushDataAsync(engineReport);
+        await engineReport.RunGetData(prepared.Parameters!);
+        return engineReport;
+    }
+
     // The public API takes only a .rpt stream, and a restyled or edited report exists only as a
     // model. This is the method the public API itself calls once it has parsed the stream.
-    [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "LoadAsync")]
-    private static extern Task<Report> LoadAsync(ReportEngine? engine, ReportDefinition report, RuntimeOverrides overrides,
+    [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "PrepareAsync")]
+    private static extern Task<PreparedReport> PrepareAsync(ReportEngine? engine, ReportDefinition report, RuntimeOverrides overrides,
         string tempDir, List<string> warnings);
 }

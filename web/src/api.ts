@@ -40,7 +40,7 @@ export interface FoundReport {
   columns: number; parameters: number; formulas: number; groups: number; subreports: number; crossTabs: number; charts: number; landscape: boolean
 }
 export interface Inventory {
-  name: string; reports: FoundReport[]; missing: { name: string; usedBy: Usage[] }[]; files: number; codeFiles: number; kinds: string[]; crystalVersions: string[]
+  name: string; reports: FoundReport[]; missing: { name: string; usedBy: Usage[] }[]; wrongFolders: { name: string; asked: string; foundAt: string[]; usedBy: Usage }[]; files: number; codeFiles: number; kinds: string[]; crystalVersions: string[]
   crystalCode: string[]; builtNames: Usage[]; skipped: string[]
 }
 export interface System {
