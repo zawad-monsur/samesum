@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Samesum.Core/Samesum.Core.csproj" />
+    <InternalsVisibleTo Include="Samesum.Tests" />
   </ItemGroup>
   <!-- samesum Switch is sold separately and kept in a repository of its own. Without it, everything else builds. -->
   <PropertyGroup Condition="Exists('../../switch/Samesum.Switch.csproj')">

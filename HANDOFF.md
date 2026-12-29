@@ -56,7 +56,7 @@ GitHub Actions runs the tests on Linux and Windows, publishes the Windows progra
 
 ## State
 
-- 223 tests pass on Windows and Linux.
+- There are 224 tests. GitHub Actions runs them on Windows and Linux, and a release is only made when they pass.
 - A company HR system was scanned and converted on its own computer: 60 reports in two copies, all converted. That turned up faults in the scan and the comparison, now fixed with tests.
 - 199 real report files convert. 162 were also tried in a community port of Microsoft's report engine, and all open. The README has the results and what is unproven.
 
@@ -81,6 +81,5 @@ Reports were also printed from the rows of their own queries, on a test database
 2. Draw lines, areas and stacked bars like Crystal too.
 3. Open an exported `.rdl` in Power BI Report Builder and on an SSRS server.
 4. Run the 199 public files again, since the comparison changed on 28 December 2026. Then look into the 43 reports whose figures in Microsoft's engine could not be confirmed automatically, and the 3 that print `#Error`. One subtracts two dates, which Crystal counts in days. The other two were given made-up text where they expect a date.
-5. Make a first release (tag `v0.1.0`), then turn on GitHub Pages for `main` and `/docs`, in that order: before the release, the download link leads nowhere.
 
 Known gaps are under Limits in the README.

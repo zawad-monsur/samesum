@@ -60,7 +60,10 @@ internal static class Systems
         api.MapPost("/files", async (HttpContext http) =>
         {
             http.Features.Get<IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = LargestSystem;
-            var form = await http.Request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = LargestSystem, ValueLengthLimit = 64 * 1024 * 1024 }, http.RequestAborted);
+            IFormCollection form;
+            // Every file counts as a value, and a real system has far more than the usual 1,024.
+            try { form = await http.Request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = LargestSystem, ValueLengthLimit = 64 * 1024 * 1024, ValueCountLimit = int.MaxValue }, http.RequestAborted); }
+            catch (BadHttpRequestException e) when (e.StatusCode == 413) { throw new ReportException("The reports and code in that folder come to more than 1 GB. Paste its path instead: then nothing has to be copied."); }
             string[] paths = Server.Json<string[]>(form["paths"]) ?? [];
             if (paths.Length != form.Files.Count) throw new ReportException("Not every file arrived. Choose the folder again.");
             var files = new List<SourceFile>();

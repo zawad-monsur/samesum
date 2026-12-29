@@ -45,7 +45,7 @@ internal static class Server
             {
                 ReportException => (422, e.Message),
                 BadHttpRequestException bad => (bad.StatusCode, bad.StatusCode == 413 ? "That file is larger than 60 MB." : "The request could not be read."),
-                _ => (500, "This report could not be processed. The details are in the console window samesum runs in."),
+                _ => (500, "This could not be processed. The details are in the console window samesum runs in."),
             };
             await Results.Problem(detail, statusCode: status).ExecuteAsync(http);
         }));

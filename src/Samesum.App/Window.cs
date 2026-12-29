@@ -15,7 +15,8 @@ internal static partial class Window
             {
                 // A profile of its own keeps the process ours to wait for. Otherwise it hands the address to a browser already open and ends.
                 string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "samesum", "window");
-                var start = new ProcessStartInfo(browser) { ArgumentList = { $"--app={address}", $"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--window-size=1360,900" } };
+                // Small enough for a laptop screen at 150%, and wide enough that no screen folds up.
+                var start = new ProcessStartInfo(browser) { ArgumentList = { $"--app={address}", $"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--window-size=1040,680" } };
                 if (Process.Start(start) is not { } process) continue;
                 // A browser that ends at once has failed, or passed the address on. Either way there is no window to wait for.
                 if (process.WaitForExit(TimeSpan.FromSeconds(3))) { if (process.ExitCode == 0) return null; continue; }
